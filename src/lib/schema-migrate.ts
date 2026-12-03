@@ -1,8 +1,9 @@
 import { LIBRARY_EXERCISES, normalizeExerciseName, seedExercisePhotoUrl } from './library-names'
+import { lockPublicAccess } from './lock-public'
 import { schemaSql } from './schema'
 
 /** Bump when schemaSql or the library seed changes. A matching row skips migration. */
-export const SCHEMA_VERSION = 4
+export const SCHEMA_VERSION = 5
 
 export const MIGRATION_LOCK = 847221904
 
@@ -68,4 +69,6 @@ export async function migrateSchema(db: Migrator) {
       [key, url],
     )
   }
+
+  await lockPublicAccess((statement) => db.unsafe(statement))
 }
