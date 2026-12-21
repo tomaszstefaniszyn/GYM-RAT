@@ -249,10 +249,9 @@ function nextWorkoutName(names: string[]) {
 
 export async function listClients(): Promise<ClientListItem[]> {
   const db = await getDb()
-  const [people, plans] = await Promise.all([
-    db.select(clientColumns).from(clients).where(isNull(clients.removedAt)).orderBy(asc(clients.position), asc(clients.createdAt)),
-    db.select().from(workouts).orderBy(asc(workouts.position), asc(workouts.createdAt)),
-  ])
+  // Await queries separately: postgres.js pipelining can hang through Supavisor transaction pooling.
+  const people = await db.select(clientColumns).from(clients).where(isNull(clients.removedAt)).orderBy(asc(clients.position), asc(clients.createdAt))
+  const plans = await db.select().from(workouts).orderBy(asc(workouts.position), asc(workouts.createdAt))
   return people.map((person) => mapClient(person, plans.filter((plan) => plan.clientId === person.id)))
 }
 
