@@ -257,14 +257,12 @@ export async function listClients(): Promise<ClientListItem[]> {
 
 export async function getClientDetail(id: string) {
   const db = await getDb()
-  const [[person], plans] = await Promise.all([
-    db.select(clientColumns).from(clients).where(and(eq(clients.id, id), isNull(clients.removedAt))),
-    db
-      .select()
-      .from(workouts)
-      .where(eq(workouts.clientId, id))
-      .orderBy(asc(workouts.position), asc(workouts.createdAt)),
-  ])
+  const [person] = await db.select(clientColumns).from(clients).where(and(eq(clients.id, id), isNull(clients.removedAt)))
+  const plans = await db
+    .select()
+    .from(workouts)
+    .where(eq(workouts.clientId, id))
+    .orderBy(asc(workouts.position), asc(workouts.createdAt))
   if (!person) return null
   return mapClient(person, plans)
 }
@@ -422,10 +420,8 @@ export async function deleteClient(id: string) {
 
 export async function createWorkout(clientId: string, name?: string) {
   const db = await getDb()
-  const [existing, [maxRow]] = await Promise.all([
-    db.select().from(workouts).where(eq(workouts.clientId, clientId)),
-    db.select({ value: max(workouts.position) }).from(workouts).where(eq(workouts.clientId, clientId)),
-  ])
+  const existing = await db.select().from(workouts).where(eq(workouts.clientId, clientId))
+  const [maxRow] = await db.select({ value: max(workouts.position) }).from(workouts).where(eq(workouts.clientId, clientId))
   const workoutName = (name?.trim() || nextWorkoutName(existing.map((plan) => plan.name))).slice(0, 80)
   const id = crypto.randomUUID()
   const blockId = crypto.randomUUID()
@@ -459,11 +455,9 @@ export async function getWorkout(id: string): Promise<WorkoutDTO | null> {
   const db = await getDb()
   const [plan] = await db.select().from(workouts).where(eq(workouts.id, id))
   if (!plan) return null
-  const [[person], blockRows, exerciseRows] = await Promise.all([
-    db.select(clientColumns).from(clients).where(eq(clients.id, plan.clientId)),
-    db.select().from(blocks).where(eq(blocks.workoutId, id)).orderBy(asc(blocks.position)),
-    db.select(exerciseColumns).from(exercises).where(eq(exercises.workoutId, id)).orderBy(asc(exercises.position)),
-  ])
+  const [person] = await db.select(clientColumns).from(clients).where(eq(clients.id, plan.clientId))
+  const blockRows = await db.select().from(blocks).where(eq(blocks.workoutId, id)).orderBy(asc(blocks.position))
+  const exerciseRows = await db.select(exerciseColumns).from(exercises).where(eq(exercises.workoutId, id)).orderBy(asc(exercises.position))
   if (!person) return null
   return {
     id: plan.id,
@@ -570,11 +564,9 @@ export async function saveWorkoutPlan(workoutId: string, input: PlanSaveInput): 
   }
 
   const db = await getDb()
-  const [[plan], existingBlocks, existingExercises] = await Promise.all([
-    db.select().from(workouts).where(eq(workouts.id, workoutId)),
-    db.select().from(blocks).where(eq(blocks.workoutId, workoutId)),
-    db.select(exerciseColumns).from(exercises).where(eq(exercises.workoutId, workoutId)),
-  ])
+  const [plan] = await db.select().from(workouts).where(eq(workouts.id, workoutId))
+  const existingBlocks = await db.select().from(blocks).where(eq(blocks.workoutId, workoutId))
+  const existingExercises = await db.select(exerciseColumns).from(exercises).where(eq(exercises.workoutId, workoutId))
   if (!plan) return { error: 'Nie znaleziono treningu.' }
   const blockIds = new Set(existingBlocks.map((block) => block.id))
   const exerciseById = new Map(existingExercises.map((row) => [row.id, row]))
@@ -738,10 +730,8 @@ export async function getWorkoutForToken(token: string, workoutId: string) {
     .innerJoin(workouts, and(eq(workouts.id, workoutId), eq(workouts.clientId, clients.id)))
     .where(eq(clients.token, token))
   if (!access || access.removedAt || !tokenMatches(access.token, token)) return null
-  const [blockRows, exerciseRows] = await Promise.all([
-    db.select().from(blocks).where(eq(blocks.workoutId, workoutId)).orderBy(asc(blocks.position)),
-    db.select(exerciseColumns).from(exercises).where(eq(exercises.workoutId, workoutId)).orderBy(asc(exercises.position)),
-  ])
+  const blockRows = await db.select().from(blocks).where(eq(blocks.workoutId, workoutId)).orderBy(asc(blocks.position))
+  const exerciseRows = await db.select(exerciseColumns).from(exercises).where(eq(exercises.workoutId, workoutId)).orderBy(asc(exercises.position))
   return {
     id: access.planId,
     name: access.planName,
@@ -809,10 +799,8 @@ export async function createLibraryExercise(name: string, image?: { bytes: Buffe
   const normalized = normalizeExerciseName(trimmed)
   const db = await getDb()
   const active = and(eq(libraryExercises.normalizedName, normalized), isNull(libraryExercises.deletedAt))
-  const [[existing], [maxRow]] = await Promise.all([
-    db.select(libraryColumns).from(libraryExercises).where(active),
-    db.select({ value: max(libraryExercises.position) }).from(libraryExercises),
-  ])
+  const [existing] = await db.select(libraryColumns).from(libraryExercises).where(active)
+  const [maxRow] = await db.select({ value: max(libraryExercises.position) }).from(libraryExercises)
   if (existing) return { exercise: mapLibrary(existing) }
 
   const id = crypto.randomUUID()
