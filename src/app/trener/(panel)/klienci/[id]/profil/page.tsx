@@ -1,3 +1,4 @@
+import { requireTrainerPage } from '@/lib/guard'
 import { notFound } from 'next/navigation'
 import { ProfileForm } from '@/components/profile-form'
 import { getProfile } from '@/lib/data'
@@ -5,6 +6,7 @@ import { getProfile } from '@/lib/data'
 export const dynamic = 'force-dynamic'
 
 export default async function TrainerProfilePage({ params }: { params: Promise<{ id: string }> }) {
+  await requireTrainerPage()
   const { id } = await params
   const profile = await getProfile(id)
   if (!profile) notFound()

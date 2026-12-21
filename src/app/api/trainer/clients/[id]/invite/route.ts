@@ -14,10 +14,12 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   if (session instanceof Response) return session
   const blocked = rejectCrossSite(req)
   if (blocked) return blocked
+  const baseUrl = appBaseUrl()
+  if (!baseUrl) return json({ error: 'Wysyłanie zaproszeń jest chwilowo niedostępne.' }, 503)
   const { id } = await ctx.params
   const client = await getClientRow(id)
-  if (!client) return json({ error: 'Nie znaleziono klienta.' }, 404)
-  const inviteUrl = `${appBaseUrl(req)}/c/${client.token}`
+  if (!client || client.removedAt) return json({ error: 'Nie znaleziono klienta.' }, 404)
+  const inviteUrl = `${baseUrl}/c/${client.token}`
   const mail = await sendInviteEmail(client.email, inviteUrl)
   return json({
     inviteUrl,

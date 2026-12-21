@@ -9,7 +9,7 @@ export async function POST(req: Request) {
   const blocked = rejectCrossSite(req)
   if (blocked) return blocked
   const body = await readBody<{ token?: string }>(req)
-  const token = body?.token?.trim() ?? ''
+  const token = typeof body?.token === 'string' ? body.token.trim() : ''
   const client = await getClientByToken(token)
   if (!client) return json({ error: 'Brak dostępu.' }, 403)
   await setClientCookie(token)

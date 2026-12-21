@@ -102,7 +102,7 @@ async function sendViaResend(to: string, text: string, url: string, key: string)
 
 /**
  * Gmail SMTP when GMAIL_USER and GMAIL_APP_PASSWORD are set, otherwise Resend,
- * otherwise the dev fallback (log the invite, return the link to the trainer).
+ * otherwise return the link to the trainer without logging credentials.
  * Env is read on each call. Nodemailer is created inside the send, then awaited.
  */
 export async function sendInviteEmail(to: string, url: string): Promise<{ emailed: boolean; error?: string }> {
@@ -115,7 +115,7 @@ export async function sendInviteEmail(to: string, url: string): Promise<{ emaile
     }
     try {
       await sendViaGmail(to, text, url, gmail.user, gmail.pass)
-      console.info(`[gym-rat] Wysłano zaproszenie przez Gmail do ${to}`)
+      console.info('[gym-rat] Wysłano zaproszenie przez Gmail')
       return { emailed: true }
     } catch (error) {
       return { emailed: false, error: gmailFailureMessage(error) }
@@ -126,7 +126,7 @@ export async function sendInviteEmail(to: string, url: string): Promise<{ emaile
   if (resendKey) {
     try {
       const result = await sendViaResend(to, text, url, resendKey)
-      if (result.emailed) console.info(`[gym-rat] Wysłano zaproszenie przez Resend do ${to}`)
+      if (result.emailed) console.info('[gym-rat] Wysłano zaproszenie przez Resend')
       return result
     } catch (error) {
       const code = error && typeof error === 'object' && 'name' in error ? String((error as { name?: unknown }).name) : 'error'
@@ -135,6 +135,6 @@ export async function sendInviteEmail(to: string, url: string): Promise<{ emaile
     }
   }
 
-  console.info(`\n[gym-rat] Tryb lokalny (brak GMAIL_* i RESEND_API_KEY). Treść zaproszenia:\n${text}\n`)
+  console.info('[gym-rat] Zaproszenie nie zostało wysłane: brak skonfigurowanej poczty.')
   return { emailed: false }
 }

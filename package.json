@@ -13,7 +13,8 @@
     "db:seed": "tsx scripts/seed.ts",
     "icons": "node scripts/generate-icons.mjs",
     "e2e": "node scripts/e2e.mjs",
-    "test:unit": "tsx scripts/pass-unit.ts"
+    "test:unit": "tsx scripts/pass-unit.ts",
+    "test:security": "node --conditions=react-server --import tsx scripts/password-check.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.3.14",

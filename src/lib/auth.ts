@@ -1,15 +1,12 @@
 import 'server-only'
-import { createHmac, timingSafeEqual } from 'node:crypto'
 import { cookies } from 'next/headers'
 import { isAllowedTrainerEmail, sessionSecret } from './config'
 import { trainerPasswordOk } from './password'
+import { issueTrainerToken, trainerSigningKey, verifyTrainerToken, TRAINER_MAX_AGE } from './trainer-security'
 
 export const TRAINER_COOKIE = 'gr_trainer'
 export const CLIENT_COOKIE = 'gr_client'
-const TRAINER_MAX_AGE = 60 * 60 * 24 * 180
 const CLIENT_MAX_AGE = 60 * 60 * 24 * 400
-
-type TrainerPayload = { email: string; exp: number }
 
 function cookieBase() {
   return {
@@ -20,38 +17,17 @@ function cookieBase() {
   }
 }
 
-export function signTrainerToken(email: string) {
-  const payload: TrainerPayload = {
-    email,
-    exp: Math.floor(Date.now() / 1000) + TRAINER_MAX_AGE,
-  }
-  const body = Buffer.from(JSON.stringify(payload)).toString('base64url')
-  const sig = createHmac('sha256', sessionSecret()).update(body).digest('base64url')
-  return `${body}.${sig}`
+function currentTrainerKey() {
+  return trainerSigningKey(sessionSecret(), process.env.TRAINER_PASSWORD)
 }
 
-export function readTrainerToken(token: string | undefined | null): TrainerPayload | null {
-  if (!token) return null
-  const [body, sig] = token.split('.')
-  if (!body || !sig) return null
-  const expected = createHmac('sha256', sessionSecret()).update(body).digest('base64url')
-  const actualBuf = Buffer.from(sig)
-  const expectedBuf = Buffer.from(expected)
-  if (actualBuf.length !== expectedBuf.length || !timingSafeEqual(actualBuf, expectedBuf)) return null
-  try {
-    const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as TrainerPayload
-    if (!payload?.email || typeof payload.exp !== 'number') return null
-    if (payload.exp < Math.floor(Date.now() / 1000)) return null
-    if (!isAllowedTrainerEmail(payload.email)) return null
-    return payload
-  } catch {
-    return null
-  }
+export function readTrainerToken(token: string | undefined | null) {
+  return verifyTrainerToken(token, currentTrainerKey(), isAllowedTrainerEmail)
 }
 
-export async function createTrainerSession(email: string) {
+async function createTrainerSession(email: string, key: Buffer) {
   const jar = await cookies()
-  jar.set(TRAINER_COOKIE, signTrainerToken(email), { ...cookieBase(), maxAge: TRAINER_MAX_AGE })
+  jar.set(TRAINER_COOKIE, issueTrainerToken(email, key), { ...cookieBase(), maxAge: TRAINER_MAX_AGE })
 }
 
 export async function clearTrainerSession() {
@@ -78,10 +54,12 @@ export async function requestTrainerLogin(
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) {
     return { ok: false, error: 'Podaj prawidłowy adres e-mail.' }
   }
+  const key = currentTrainerKey()
+  if (!key) return { ok: false, error: 'Logowanie jest chwilowo niedostępne.' }
   const passwordOk = trainerPasswordOk(password)
   const emailOk = isAllowedTrainerEmail(normalized)
   if (!passwordOk || !emailOk) return { ok: false, error: TRAINER_LOGIN_ERROR }
-  await createTrainerSession(normalized)
+  await createTrainerSession(normalized, key)
   return { ok: true }
 }
 
