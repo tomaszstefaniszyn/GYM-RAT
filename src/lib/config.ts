@@ -1,10 +1,8 @@
 import 'server-only'
 
-const DEFAULT_TRAINER_EMAILS = ['tomaszstefaniszyn9@gmail.com', 'czulosc.joga@gmail.com']
-
 export function trainerAllowlist() {
   const raw = process.env.TRAINER_EMAILS
-  const source = raw === undefined || raw.trim() === '' ? DEFAULT_TRAINER_EMAILS : raw.split(',')
+  const source = raw?.split(',') ?? []
   return source.map((email) => email.trim().toLowerCase()).filter(Boolean)
 }
 
@@ -13,31 +11,23 @@ export function isAllowedTrainerEmail(email: string) {
 }
 
 export function sessionSecret() {
-  const secret = process.env.SESSION_SECRET?.trim()
-  if (secret && secret.length >= 16) return secret
-  if (process.env.NODE_ENV === 'production') {
-    throw new Error('SESSION_SECRET (min. 16 znaków) jest wymagany na produkcji.')
-  }
-  return 'dev-only-session-secret-change-me'
+  return process.env.SESSION_SECRET?.trim() || null
 }
 
-export function appBaseUrl(req?: Request) {
+/** Never build a private invitation URL from request-controlled host headers. */
+export function appBaseUrl() {
   const configured = process.env.APP_URL?.trim()
-  if (configured) return configured.replace(/\/$/, '')
-  if (req) {
-    const hostHeader = req.headers.get('x-forwarded-host') ?? req.headers.get('host')
-    if (hostHeader) {
-      const host = hostHeader.split(',')[0]!.trim()
-      const protoHeader = req.headers.get('x-forwarded-proto')
-      const proto = protoHeader
-        ? protoHeader.split(',')[0]!.trim()
-        : host.startsWith('localhost') || host.startsWith('127.')
-          ? 'http'
-          : 'https'
-      return `${proto}://${host}`
-    }
+  if (!configured && process.env.NODE_ENV !== 'production') return 'http://localhost:3000'
+  if (!configured) return null
+  try {
+    const url = new URL(configured)
+    if (url.username || url.password || url.search || url.hash || url.pathname !== '/') return null
+    const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+    if (url.protocol !== 'https:' && !(process.env.NODE_ENV !== 'production' && local && url.protocol === 'http:')) return null
+    return url.origin
+  } catch {
+    return null
   }
-  return 'http://localhost:3000'
 }
 
 export function supabaseStorageConfig() {

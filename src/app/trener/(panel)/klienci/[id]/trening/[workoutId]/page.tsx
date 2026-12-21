@@ -1,3 +1,4 @@
+import { requireTrainerPage } from '@/lib/guard'
 import { notFound } from 'next/navigation'
 import { WorkoutScreen } from '@/components/workout-screen'
 import { getWorkout } from '@/lib/data'
@@ -9,6 +10,7 @@ export default async function TrainerWorkoutPage({
 }: {
   params: Promise<{ id: string; workoutId: string }>
 }) {
+  await requireTrainerPage()
   const { id, workoutId } = await params
   const workout = await getWorkout(workoutId)
   if (!workout || workout.clientId !== id) notFound()

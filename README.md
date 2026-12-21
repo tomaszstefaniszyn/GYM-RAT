@@ -15,17 +15,14 @@ Potrzebny jest Node.js 20+.
 
 ```bash
 npm install
+cp .env.example .env.local
+# Uzupełnij TRAINER_EMAILS, TRAINER_PASSWORD i SESSION_SECRET (patrz poniżej).
 npm run dev
 ```
 
 Otwórz [http://localhost:3000/trener](http://localhost:3000/trener).
 
-Zaloguj się jednym z adresów i hasłem wbudowanym w serwer (`MasterSplinter`, wielkość liter ma znaczenie):
-
-- `tomaszstefaniszyn9@gmail.com`
-- `czulosc.joga@gmail.com`
-
-Hasło jest sprawdzane tylko na serwerze. Nie trafia do paczki przeglądarki. Można je nadpisać zmienną `TRAINER_PASSWORD` (bez tego produkcja działa od razu, też na Vercelu). Zły e-mail i złe hasło dają ten sam komunikat: „Nieprawidłowy e-mail lub hasło.”
+Zaloguj się adresem z `TRAINER_EMAILS` i hasłem `TRAINER_PASSWORD` z `.env.local`. Ustaw własne losowe hasło (minimum 16 znaków) i niezależny losowy `SESSION_SECRET` (minimum 32 znaki, np. `openssl rand -base64 32`). Brak wymaganych zmiennych uniemożliwia logowanie; nie ma wbudowanego hasła. Hasło jest sprawdzane tylko na serwerze. Zły e-mail i złe hasło dają ten sam komunikat.
 
 Baza lokalna to wbudowany Postgres (PGlite) w katalogu `data/pglite`. Nic nie trzeba stawiać. Katalog `data/` nie trafia do gita.
 
@@ -34,7 +31,7 @@ Baza lokalna to wbudowany Postgres (PGlite) w katalogu `data/pglite`. Nic nie tr
 Zostaw puste `GMAIL_USER`, `GMAIL_APP_PASSWORD` i `RESEND_API_KEY`. Po wysłaniu zaproszenia:
 
 - w oknie „WYŚLIJ ZAPROSZENIE” pojawia się link (można go skopiować),
-- ta sama treść wpada do logu serwera, z prefiksem `[gym-rat]`.
+- linki z tokenem dostępu nie są zapisywane w logu aplikacji.
 
 Treść maila jest dokładnie taka:
 
@@ -50,7 +47,7 @@ npm run db:seed
 
 Wstawia Alinę, Pawła, Marię, Krzyśka i Zuzię oraz treningi jak na makiecie. **Kasuje wszystkich klientów w tej bazie.** Na bazie innej niż lokalna skrypt odmawia pracy, dopóki nie ustawisz `ALLOW_SEED=1`. Zatrzymaj `npm run dev` na czas seeda — plik PGlite może być otwarty tylko przez jeden proces. Link Krzyśka wypisze się w konsoli i w `data/demo-links.json`.
 
-Sprawdzenie API (serwer musi już działać):
+Sprawdzenie API (wyłącznie lokalny serwer z testową bazą i pocztą wyłączoną; w terminalu ustaw te same `TRAINER_EMAILS` i `TRAINER_PASSWORD` co na serwerze testowym):
 
 ```bash
 npm run e2e
@@ -101,10 +98,10 @@ Wszystkie są w `.env.example`. Na Vercelu wpisz je w Settings → Environment V
 | Zmienna | Wymagana na produkcji | Znaczenie |
 | --- | --- | --- |
 | `DATABASE_URL` | tak | Connection string Postgresa. Puste lokalnie = PGlite. |
-| `SESSION_SECRET` | tak, min. 16 znaków | Podpis ciasteczka trenera. Bez tego produkcja nie wstanie. |
-| `APP_URL` | zalecana | Adres publiczny bez końcowego slasha, np. `https://gym-rat.vercel.app`. Linki w mailach. Gdy puste, używany jest host żądania. |
-| `TRAINER_EMAILS` | nie | Allowlista, po przecinku. Puste = dwa adresy z makiety. |
-| `TRAINER_PASSWORD` | nie | Hasło trenera. Puste = hasło wbudowane w serwer (`MasterSplinter`). Tylko serwer, nigdy `NEXT_PUBLIC_`. |
+| `SESSION_SECRET` | tak, min. 32 znaki | Losowy sekret podpisu sesji trenera. |
+| `APP_URL` | tak | Dokładny adres HTTPS produkcji bez ścieżki, parametrów i fragmentu. Linki w mailach nie korzystają z nagłówków hosta. |
+| `TRAINER_EMAILS` | tak | Allowlista adresów e-mail, po przecinku. |
+| `TRAINER_PASSWORD` | tak, min. 16 znaków | Nowe losowe hasło trenera. Tylko serwer, nigdy `NEXT_PUBLIC_`. |
 | `GMAIL_USER` | zalecane do maili | Adres Gmail, z którego wychodzą zaproszenia. Nadawca: „Gym Rat”. |
 | `GMAIL_APP_PASSWORD` | razem z `GMAIL_USER` | Hasło aplikacji Google (nie hasło do konta). |
 | `RESEND_API_KEY` | nie, gdy jest Gmail | Zapasowy dostawca. Używany tylko, gdy brak `GMAIL_*`. |
@@ -168,7 +165,7 @@ Logika wysyłki jest w `src/lib/email.ts`. Zdanie zaproszenia jest w `src/lib/in
 
 1. Wypchnij repozytorium na GitHuba.
 2. [vercel.com/new](https://vercel.com/new) → Import. Framework: Next.js. Build: `npm run build`. Node 20+.
-3. Wpisz zmienne z tabeli (przynajmniej `DATABASE_URL`, `SESSION_SECRET`, `APP_URL`, a do maili `GMAIL_USER` i `GMAIL_APP_PASSWORD`). Wysyłka działa na Node.js (nie na Edge).
+3. Wpisz zmienne z tabeli (przynajmniej `DATABASE_URL`, `SESSION_SECRET`, `TRAINER_EMAILS`, `TRAINER_PASSWORD`, `APP_URL`, a do maili `GMAIL_USER` i `GMAIL_APP_PASSWORD`). Wysyłka działa na Node.js (nie na Edge).
 4. Deploy.
 5. `APP_URL` ustaw na dokładny adres produkcji (np. `https://twoj-projekt.vercel.app`) i zrób redeploy, jeśli dopisałeś go po pierwszym buildzie.
 6. Wejdź na `https://twoj-adres/trener` i zaloguj się mailem z allowlisty.
@@ -192,9 +189,11 @@ Dwa manifesty (`/manifest-trener.webmanifest` i `/api/manifest-klient`) mają in
 
 ## Logowanie trenera
 
-Allowlista e-maili i hasło, ciasteczko sesji podpisane `SESSION_SECRET` (180 dni). Sprawdzenie jest w `requestTrainerLogin` w `src/lib/auth.ts`. Hasło porównuje `src/lib/password.ts` (SHA-256, `timingSafeEqual`). Źródło hasła: `TRAINER_PASSWORD`, a gdy zmienna jest pusta — skrót wbudowany w kod serwera. Zły adres z listy i złe hasło dają jeden komunikat.
+Allowlista e-maili i hasło są konfigurowane wyłącznie przez zmienne środowiskowe. Ciasteczko sesji ma ważność 7 dni; jest podpisane kluczem wyprowadzonym z `SESSION_SECRET` i `TRAINER_PASSWORD`. Zmiana któregokolwiek z nich unieważnia poprzednie sesje, w tym sesje starszej wersji aplikacji. Brak lub zbyt krótki sekret/hasło blokuje logowanie.
 
 Allowlista: `TRAINER_EMAILS=a@b.pl,c@d.pl`. Usunięcie adresu ze zmiennej unieważnia jego stare ciasteczko.
+
+Przed wdrożeniem tej wersji ustaw komplet nowych zmiennych produkcyjnych w Vercel, odrębne testowe wartości dla Preview, sprawdź regułę rate limit dla logowania i uruchom `npm run test:security` oraz lokalne E2E. Po wdrożeniu trener zaloguje się ponownie. Nie zmieniaj ani nie kopiuj sekretów do repozytorium. Przetestuj aktualizację na oddzielnej bazie, bez danych klientów. Linki klienta nadal działają jak wcześniej; zmiana tego mechanizmu wymaga planu migracji.
 
 ## Logo
 
@@ -214,7 +213,8 @@ Powstaną `public/icons/icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, 
 | `npm run build` / `npm start` | build produkcyjny |
 | `npm run db:migrate` | zakłada tabele |
 | `npm run db:seed` | dane z makiety (kasuje klientów) |
-| `npm run e2e` | test API: logowanie, profil, bloki, 403 klienta, checkbox, awatar |
+| `npm run test:security` | testy konfiguracji, haseł, sesji i prywatności obrazów |
+| `npm run e2e` | lokalny test API: logowanie, profil, bloki, 403 klienta, checkbox, awatar |
 | `npm run icons` | ikony PWA z `public/logo.png` |
 | `npm run lint` | ESLint |
 
@@ -222,9 +222,9 @@ Opcjonalny Postgres w Dockerze zamiast PGlite: `docker compose up -d` i `DATABAS
 
 ## Gdy coś nie działa
 
-- **„SESSION_SECRET jest wymagany”** — na produkcji ustaw sekret, minimum 16 znaków.
+- **Logowanie jest chwilowo niedostępne** — ustaw poprawny sekret (min. 32 znaki) i hasło (min. 16 znaków).
 - **Błąd połączenia z bazą** — użyj session poolera (port 5432) i `sslmode=require`. Transaction pooler (6543) bywa kapryśny; aplikacja wyłącza prepared statements (`prepare: false`), ale session pooler jest pewniejszy.
-- **Mail nie dochodzi** — przy Gmailu sprawdź weryfikację dwuetapową i hasło aplikacji, nie zwykłe hasło. Przy Resendzie sprawdź `EMAIL_FROM` i zweryfikowaną domenę. Bez `GMAIL_*` i bez `RESEND_API_KEY` link jest w logu procesu Node i w oknie zaproszenia, nie w skrzynce.
+- **Mail nie dochodzi** — przy Gmailu sprawdź weryfikację dwuetapową i hasło aplikacji, nie zwykłe hasło. Przy Resendzie sprawdź `EMAIL_FROM` i zweryfikowaną domenę. Bez `GMAIL_*` i bez `RESEND_API_KEY` link jest w oknie zaproszenia, nie w logu procesu ani w skrzynce.
 - **Klient nie widzi planu** — link musi być z właściwej domeny (`APP_URL`). Stary link działa, dopóki klient jest w bazie.
 - **Pusta baza lokalna** — usuń `data/pglite` przy wyłączonym serwerze i uruchom aplikację albo `npm run db:seed` ponownie.
 - **Dwa procesy i błąd PGlite** — nie odpalaj seeda równolegle z `npm run dev`.

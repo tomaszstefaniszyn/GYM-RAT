@@ -1,4 +1,13 @@
 const base = (process.env.APP_URL || 'http://localhost:3000').replace(/\/$/, '')
+const localHost = new URL(base).hostname
+if (!['localhost', '127.0.0.1', '[::1]'].includes(localHost)) throw new Error('E2E można uruchamiać tylko na lokalnym serwerze testowym.')
+const trainers = (process.env.TRAINER_EMAILS || '').split(',').map(s => s.trim()).filter(Boolean)
+const password = process.env.TRAINER_PASSWORD
+if (!trainers.length || !password || password.trim().length < 16) throw new Error('Ustaw testowe TRAINER_EMAILS i TRAINER_PASSWORD identycznie jak na serwerze lokalnym.')
+const trainerEmail = trainers[0]
+const secondTrainerEmail = (trainers[1] || trainerEmail).toUpperCase()
+const wrongEmail = `e2e-outsider-${Date.now()}@example.invalid`
+const wrongPassword = password + 'invalid'
 const SENTENCE =
   'Cześć, zapraszam Cię do Twojego panelu treningowego w aplikacji Gym Rat. Kliknij w poniższy link, aby otworzyć swój plan treningowy'
 const GENERIC = 'Nieprawidłowy e-mail lub hasło.'
@@ -82,36 +91,42 @@ async function req(path, options = {}) {
   return { status: res.status, data, headers: res.headers }
 }
 
+const unauthorized = await req('/api/trainer/clients')
+assert(unauthorized.status === 401, 'API trenera wymaga sesji')
+
+const badType = await req('/api/trainer/login', { method: 'POST', body: JSON.stringify({ email: 123, password }) })
+assert(badType.status === 400, 'nieprawidłowy typ e-mail nie powoduje błędu serwera')
+
 const health = await req('/api/health')
 assert(health.status === 200 && health.data.ok === true, 'health')
 
 const malformed = await req('/api/trainer/login', {
   method: 'POST',
-  body: JSON.stringify({ email: 'nie-email', password: 'MasterSplinter' }),
+  body: JSON.stringify({ email: 'nie-email', password: password }),
 })
 assert(malformed.status === 400, 'zły format e-mail')
 
 const missingPassword = await req('/api/trainer/login', {
   method: 'POST',
-  body: JSON.stringify({ email: 'tomaszstefaniszyn9@gmail.com' }),
+  body: JSON.stringify({ email: trainerEmail }),
 })
 assert(missingPassword.status === 400, 'brak hasła')
 
 const badPassword = await req('/api/trainer/login', {
   method: 'POST',
-  body: JSON.stringify({ email: 'tomaszstefaniszyn9@gmail.com', password: 'zle-haslo' }),
+  body: JSON.stringify({ email: trainerEmail, password: wrongPassword }),
 })
 assert(badPassword.status === 401 && badPassword.data.error === GENERIC, 'złe hasło, ogólny komunikat')
 
 const badEmail = await req('/api/trainer/login', {
   method: 'POST',
-  body: JSON.stringify({ email: 'ktoś@example.com', password: 'MasterSplinter' }),
+  body: JSON.stringify({ email: wrongEmail, password: password }),
 })
 assert(badEmail.status === 401 && badEmail.data.error === GENERIC, 'obcy e-mail, ten sam komunikat')
 
 const good = await req('/api/trainer/login', {
   method: 'POST',
-  body: JSON.stringify({ email: 'Czulosc.Joga@gmail.com', password: 'MasterSplinter' }),
+  body: JSON.stringify({ email: secondTrainerEmail, password: password }),
 })
 assert(good.status === 200, 'drugi adres z allowlisty i hasło')
 
@@ -181,6 +196,8 @@ assert(seen.status === 200 && seen.data.blocks[0].exercises[0].opis === 'Plecy p
 assert(seen.data.blocks[0].exercises[0].reps === '8 min', 'klient widzi tekstowe reps')
 const image = await fetch(`${base}/api/client/${token}/exercises/${exerciseId}/image`)
 assert(image.status === 200 && (image.headers.get('content-type') || '').includes('image'), 'klient widzi zdjęcie')
+const versionedImage = await req(`/api/client/${token}/exercises/${exerciseId}/image?v=123`)
+assert(versionedImage.status === 200 && versionedImage.headers.get('cache-control')?.includes('no-store') && !versionedImage.headers.get('cache-control')?.includes('public'), 'prywatne zdjęcie nie trafia do publicznego cache')
 
 const forbiddenEdit = await req(`/api/client/${token}/exercises/${exerciseId}`, {
   method: 'PATCH',
@@ -540,7 +557,7 @@ await req('/api/trainer/logout', { method: 'POST', body: '{}' })
 jar.delete('gr_trainer')
 const relog = await req('/api/trainer/login', {
   method: 'POST',
-  body: JSON.stringify({ email: 'Czulosc.Joga@gmail.com', password: 'MasterSplinter' }),
+  body: JSON.stringify({ email: secondTrainerEmail, password: password }),
 })
 assert(relog.status === 200, 'ponowne logowanie')
 const afterLogin = await req(`/api/trainer/workouts/${plan.data.id}`)
