@@ -1,5 +1,5 @@
-import { resolveClientApiToken } from '@/lib/client-session'
-import { clearClientAvatar, getClientByToken, readClientAvatarFile, saveClientAvatarBytes } from '@/lib/data'
+import { resolveClientApiInviteDigest } from '@/lib/client-session'
+import { clearClientAvatar, getClientByInviteDigest, readClientAvatarFile, saveClientAvatarBytes } from '@/lib/data'
 import { json, rejectCrossSite } from '@/lib/http'
 import { fileResponse, readFormImage } from '@/lib/image-payload'
 
@@ -10,8 +10,8 @@ type Ctx = { params: Promise<{ token: string }> }
 
 export async function GET(_req: Request, ctx: Ctx) {
   const { token: access } = await ctx.params
-  const token = await resolveClientApiToken(access)
-  const client = await getClientByToken(token, { migrate: false })
+  const digest = await resolveClientApiInviteDigest(access)
+  const client = await getClientByInviteDigest(digest, { migrate: false })
   if (!client) return json({ error: 'Nie znaleziono planu.' }, 404)
   const file = await readClientAvatarFile({ id: client.id })
   if (!file) return json({ error: 'Brak zdjęcia.' }, 404)
@@ -22,8 +22,8 @@ export async function POST(req: Request, ctx: Ctx) {
   const blocked = rejectCrossSite(req)
   if (blocked) return blocked
   const { token: access } = await ctx.params
-  const token = await resolveClientApiToken(access)
-  const client = await getClientByToken(token)
+  const digest = await resolveClientApiInviteDigest(access)
+  const client = await getClientByInviteDigest(digest)
   if (!client) return json({ error: 'Nie znaleziono planu.' }, 404)
   const incoming = await readFormImage(req)
   if (incoming instanceof Response) return incoming
@@ -41,8 +41,8 @@ export async function DELETE(req: Request, ctx: Ctx) {
   const blocked = rejectCrossSite(req)
   if (blocked) return blocked
   const { token: access } = await ctx.params
-  const token = await resolveClientApiToken(access)
-  const client = await getClientByToken(token)
+  const digest = await resolveClientApiInviteDigest(access)
+  const client = await getClientByInviteDigest(digest)
   if (!client) return json({ error: 'Nie znaleziono planu.' }, 404)
   const updated = await clearClientAvatar(client.id)
   if (!updated) return json({ error: 'Nie znaleziono planu.' }, 404)

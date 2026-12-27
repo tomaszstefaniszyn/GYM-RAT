@@ -16,6 +16,7 @@ const REVEAL = 96
 export function ClientsScreen({ initial }: { initial: ClientListItem[] }) {
   const [clients, setClients] = useState(initial)
   const [invite, setInvite] = useState(false)
+  const [renewInvite, setRenewInvite] = useState<ClientListItem | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const [openId, setOpenId] = useState<string | null>(null)
   const [menuId, setMenuId] = useState<string | null>(null)
@@ -93,6 +94,10 @@ export function ClientsScreen({ initial }: { initial: ClientListItem[] }) {
                 setOpenId(null)
                 setMenuId((current) => (current === client.id ? null : client.id))
               }}
+              onRenewInvite={() => {
+                setMenuId(null)
+                setRenewInvite(client)
+              }}
               onAskRemove={() => {
                 setMenuId(null)
                 setConfirm(client)
@@ -119,9 +124,10 @@ export function ClientsScreen({ initial }: { initial: ClientListItem[] }) {
         <LogoutIcon />
         Wyloguj
       </button>
-      {invite && (
+      {(invite || renewInvite) && (
         <InviteDialog
-          onClose={() => setInvite(false)}
+          existing={renewInvite}
+          onClose={() => { setInvite(false); setRenewInvite(null) }}
           onCreated={(client) => setClients((prev) => [...prev.filter((item) => item.id !== client.id), client])}
           onToast={showToast}
         />
@@ -206,6 +212,7 @@ function ClientRow({
   onClose,
   onMenu,
   onAskRemove,
+  onRenewInvite,
 }: {
   client: ClientListItem
   open: boolean
@@ -214,6 +221,7 @@ function ClientRow({
   onClose: () => void
   onMenu: () => void
   onAskRemove: () => void
+  onRenewInvite: () => void
 }) {
   const { shift, dragging, suppress, bind } = useHorizontalSwipe(open, onOpen, onClose, REVEAL)
   const active = client.passSummary.status === 'active'
@@ -271,6 +279,7 @@ function ClientRow({
             </button>
             {menu && (
               <div className="menu" role="menu">
+                <button type="button" onClick={onRenewInvite}>Nowy link dostępu</button>
                 <button type="button" className="danger" onClick={onAskRemove}>
                   Usuń klienta
                 </button>

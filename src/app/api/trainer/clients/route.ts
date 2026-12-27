@@ -35,7 +35,7 @@ export async function POST(req: Request) {
   const created = await createClient({ name, email })
   if ('error' in created) return json({ error: created.error }, 409)
 
-  const inviteUrl = `${baseUrl}/c/${created.client.token}`
+  const inviteUrl = `${baseUrl}/c/${created.token}`
   const mail = await sendInviteEmail(created.client.email, inviteUrl)
   const client = await getClientDetail(created.client.id)
   return json({

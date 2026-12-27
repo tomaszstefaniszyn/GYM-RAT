@@ -33,3 +33,16 @@ export function inviteMatchesDigest(token: string, digest: string) {
   if (!/^[0-9a-f]{64}$/.test(digest)) return false
   return timingSafeEqual(Buffer.from(inviteDigest(token), 'hex'), Buffer.from(digest, 'hex'))
 }
+
+// Prefix separates internal verifiers from user-facing invitation credentials.
+export function storedInviteDigest(token: string) {
+  return `h1.${inviteDigest(token)}`
+}
+
+export function isStoredInviteDigest(value: unknown): value is string {
+  return typeof value === 'string' && /^h1\.[0-9a-f]{64}$/.test(value)
+}
+
+export function issueInviteToken() {
+  return randomBytes(32).toString('base64url')
+}

@@ -24,10 +24,12 @@ export function InviteDialog({
   onClose,
   onCreated,
   onToast,
+  existing,
 }: {
   onClose: () => void
   onCreated: (client: ClientListItem) => void
   onToast: (text: string) => void
+  existing?: ClientListItem | null
 }) {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -35,24 +37,25 @@ export function InviteDialog({
   const [busy, setBusy] = useState(false)
   const [dev, setDev] = useState<{ url: string; text: string; error: string | null } | null>(null)
   const [copied, setCopied] = useState(false)
-  useDialogEffects(onClose)
+  useDialogEffects(() => { if (!busy) onClose() })
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault()
+    if (busy) return
     setBusy(true)
     setError(null)
     try {
       const result = await api<{
-        client: ClientListItem
+        client?: ClientListItem
         inviteUrl: string
         emailed: boolean
         emailError: string | null
         emailText: string
-      }>('/api/trainer/clients', {
+      }>(existing ? `/api/trainer/clients/${existing.id}/invite` : '/api/trainer/clients', {
         method: 'POST',
-        body: JSON.stringify({ name, email }),
+        body: JSON.stringify(existing ? {} : { name, email }),
       })
-      onCreated(result.client)
+      if (result.client) onCreated(result.client)
       if (result.emailed) {
         onToast('Zaproszenie wysłane')
         onClose()
@@ -67,7 +70,7 @@ export function InviteDialog({
   }
 
   return (
-    <div className="backdrop" onMouseDown={onClose}>
+    <div className="backdrop" onMouseDown={() => { if (!busy) onClose() }}>
       <div
         className="dialog"
         role="dialog"
@@ -75,13 +78,13 @@ export function InviteDialog({
         aria-labelledby="invite-title"
         onMouseDown={(event) => event.stopPropagation()}
       >
-        <h2 id="invite-title">WYŚLIJ ZAPROSZENIE:</h2>
+        <h2 id="invite-title">{existing ? 'NOWY LINK DOSTĘPU' : 'WYŚLIJ ZAPROSZENIE:'}</h2>
         {dev ? (
           <div className="dev-link">
             {dev.error ? (
               <p className="error">{dev.error}</p>
             ) : (
-              <p>Tryb lokalny — e-mail nie został wysłany. Link jest też w logu serwera.</p>
+              <p>E-mail nie został wysłany. Skopiuj link i przekaż go klientowi prywatnie.</p>
             )}
             <p>{dev.text}</p>
             <button
@@ -97,6 +100,17 @@ export function InviteDialog({
               Zamknij
             </button>
           </div>
+        ) : existing ? (
+          <form className="stack" onSubmit={onSubmit}>
+            <p style={{ textAlign: 'center', lineHeight: 1.45 }}>
+              Wygenerować nowy link dla {existing.name}? Dotychczasowy link i wszystkie sesje klienta przestaną działać. Historia treningów zostanie zachowana.
+            </p>
+            {error && <p className="error">{error}</p>}
+            <div className="crop-actions">
+              <button type="button" className="btn-ghost" disabled={busy} onClick={onClose}>Anuluj</button>
+              <button type="submit" className="btn-danger" disabled={busy}>{busy ? 'Generuję…' : 'Wygeneruj link'}</button>
+            </div>
+          </form>
         ) : (
           <form className="stack" onSubmit={onSubmit}>
             <label className="field">

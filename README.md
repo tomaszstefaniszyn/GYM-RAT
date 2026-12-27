@@ -39,13 +39,13 @@ Treść maila jest dokładnie taka:
 
 i pod spodem link `https://…/c/<token>`.
 
-### Dane z makiety
+### Anonimowe dane testowe
 
 ```bash
 npm run db:seed
 ```
 
-Wstawia Alinę, Pawła, Marię, Krzyśka i Zuzię oraz treningi jak na makiecie. **Kasuje wszystkich klientów w tej bazie.** Na bazie innej niż lokalna skrypt odmawia pracy, dopóki nie ustawisz `ALLOW_SEED=1`. Zatrzymaj `npm run dev` na czas seeda — plik PGlite może być otwarty tylko przez jeden proces. Link Krzyśka wypisze się w konsoli i w `data/demo-links.json`.
+Wstawia pięć fikcyjnych kont oznaczonych jako klienci testowi, z przykładowymi treningami. **Kasuje wszystkich klientów w lokalnej bazie PGlite.** Skrypt odmawia pracy z `DATABASE_URL` oraz w trybie produkcyjnym. Zatrzymaj `npm run dev` na czas seeda — plik PGlite może być otwarty tylko przez jeden proces. Linki demonstracyjne znajdziesz w lokalnym pliku `data/demo-links.json`; nie dodawaj go do Git.
 
 Sprawdzenie API (wyłącznie lokalny serwer z testową bazą i pocztą wyłączoną; w terminalu ustaw te same `TRAINER_EMAILS` i `TRAINER_PASSWORD` co na serwerze testowym):
 
@@ -183,8 +183,8 @@ Vercel daje HTTPS, którego PWA wymaga poza localhostem.
 **Klient (GYM RAT)**
 
 - Otwiera link z maila w Safari albo Chrome.
-- Dopiero z otwartego planu dodaje stronę do ekranu. Manifest ustawia `start_url` na jego `/c/<token>`, więc ikona wraca do tego planu.
-- Na iPhonie dodawaj stronę będąc na linku z tokenem (Safari zapisuje bieżący adres). Na Androidzie Chrome bierze `start_url` z manifestu.
+- Dopiero z otwartego planu dodaje stronę do ekranu. Manifest ustawia `start_url` na `/panel`, więc ikona wraca do planu po sprawdzeniu sesji.
+- Na iPhonie dodawaj stronę po przekierowaniu na `/panel`. Na Androidzie Chrome bierze `start_url` z manifestu.
 
 Dwa manifesty (`/manifest-trener.webmanifest` i `/api/manifest-klient`) mają inne `id` i nazwy, więc na jednym telefonie mogą leżeć obie ikony.
 
@@ -202,7 +202,7 @@ Przed wdrożeniem tej wersji ustaw komplet nowych zmiennych produkcyjnych w Verc
 
 Istniejące adresy `/c/<token>` oraz odnośniki do profilu i treningu pozostają ważne. Serwer po weryfikacji przekierowuje klienta na adres bez klucza: `/panel`, `/panel/profil` lub `/panel/trening/<id>`. Nowe sesje wykorzystują niezależne losowe ciasteczko `gr_client` (HttpOnly, SameSite=Lax, Secure na HTTPS). W tabeli `client_sessions` objętej RLS przechowywany jest wyłącznie skrót klucza sesji, identyfikator klienta, skrót aktualnego zaproszenia i data wygaśnięcia. Utrzymano 400-dniową ważność sesji dla zgodności z poprzednim PWA. Wylogowanie usuwa konkretną sesję w bazie; archiwizacja lub zmiana tokenu zaproszenia unieważnia wszystkie powiązane sesje. Istniejące ciasteczka i localStorage są migrowane przy pierwszym otwarciu. Nowy manifest ma stałe `id` i `start_url` `/panel`; stare skróty z adresem zaproszenia nadal przekierowują do panelu.
 
-Nowe adresy API wykorzystują niebędący sekretem identyfikator klienta i sprawdzają tożsamość w ciasteczku. Dzięki temu stare otwarte karty nie uzyskują dostępu do innego konta po zmianie sesji. Na czas migracji nadal wspierane są starsze adresy API z tokenem zaproszenia. Token pierwotnego zaproszenia pozostaje wielokrotnego użytku (traktuj go jak hasło); jest przechowywany w bazie dla zgodności z istniejącymi linkami i ponowną wysyłką. Przejście na skróty lub szyfrowanie samych zaproszeń wymaga osobnego planu kluczy i rotacji. Przed produkcją zweryfikuj istniejące skróty PWA na telefonach klientów.
+Nowe adresy API wykorzystują niebędący sekretem identyfikator klienta i sprawdzają tożsamość w ciasteczku. Dzięki temu stare otwarte karty nie uzyskują dostępu do innego konta po zmianie sesji. Starsze adresy API z tokenem zaproszenia działają tylko z prawidłową sesją tego samego klienta. Sam link służy wyłącznie do ustanowienia sesji. Token zaproszenia pozostaje wielokrotnego użytku (traktuj go jak hasło); baza przechowuje wyłącznie skrót SHA-256 z prefiksem wersji `h1.`. Migracja 9 zachowuje działanie istniejących linków i sesji bez przechowywania surowych sekretów. Trener może wybrać **Nowy link dostępu** w menu klienta; dopiero potwierdzenie generuje nowe zaproszenie, unieważnia poprzedni link i wszystkie sesje klienta. Historia pozostaje bez zmian. Jeśli dostarczenie e-maila się nie powiedzie, można skopiować nowy link z okna. Migracja 9 jest jednokierunkowa: nie należy przywracać starego kodu bez osobnego planu odzyskiwania zgodności z bazą. Przed produkcją zweryfikuj istniejące skróty PWA na telefonach klientów.
 
 ## Bezpieczeństwo obrazów
 
@@ -225,7 +225,7 @@ Powstaną `public/icons/icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, 
 | `npm run dev` | serwer deweloperski |
 | `npm run build` / `npm start` | build produkcyjny |
 | `npm run db:migrate` | zakłada tabele |
-| `npm run db:seed` | dane z makiety (kasuje klientów) |
+| `npm run db:seed` | anonimowe dane demo (kasuje klientów w lokalnej bazie) |
 | `npm run test:security` | testy konfiguracji, haseł, sesji i walidacji obrazów |
 | `npm run test:login-limit` | izolowane testy limitów logowania, współbieżności i wygasania |
 | `npm run test:trainer-session` | izolowane testy sesji trenera, wylogowania, rotacji klucza i wygasania |

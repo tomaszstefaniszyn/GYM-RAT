@@ -1,5 +1,5 @@
-import { resolveClientApiToken } from '@/lib/client-session'
-import { setExerciseDoneForToken } from '@/lib/data'
+import { resolveClientApiInviteDigest } from '@/lib/client-session'
+import { setExerciseDoneForInviteDigest } from '@/lib/data'
 import { forbidden, json, readBody, rejectCrossSite } from '@/lib/http'
 
 export const runtime = 'nodejs'
@@ -15,8 +15,8 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ token: string
   if (keys.some((key) => key !== 'done')) return forbidden()
   if (typeof body.done !== 'boolean') return json({ error: 'Nieprawidłowe pole.' }, 400)
   const { token: access, id } = await ctx.params
-  const token = await resolveClientApiToken(access)
-  const row = await setExerciseDoneForToken(token, id, body.done)
+  const digest = await resolveClientApiInviteDigest(access)
+  const row = await setExerciseDoneForInviteDigest(digest, id, body.done)
   if (!row) return json({ error: 'Nie znaleziono ćwiczenia.' }, 404)
   return json(row)
 }

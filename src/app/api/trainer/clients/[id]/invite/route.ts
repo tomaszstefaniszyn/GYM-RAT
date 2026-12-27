@@ -1,5 +1,5 @@
 import { appBaseUrl } from '@/lib/config'
-import { getClientRow } from '@/lib/data'
+import { rotateClientInvite } from '@/lib/data'
 import { sendInviteEmail } from '@/lib/email'
 import { trainerGuard } from '@/lib/guard'
 import { json, rejectCrossSite } from '@/lib/http'
@@ -17,10 +17,10 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   const baseUrl = appBaseUrl()
   if (!baseUrl) return json({ error: 'Wysyłanie zaproszeń jest chwilowo niedostępne.' }, 503)
   const { id } = await ctx.params
-  const client = await getClientRow(id)
-  if (!client || client.removedAt) return json({ error: 'Nie znaleziono klienta.' }, 404)
-  const inviteUrl = `${baseUrl}/c/${client.token}`
-  const mail = await sendInviteEmail(client.email, inviteUrl)
+  const result = await rotateClientInvite(id)
+  if (!result) return json({ error: 'Nie znaleziono klienta.' }, 404)
+  const inviteUrl = `${baseUrl}/c/${result.token}`
+  const mail = await sendInviteEmail(result.client.email, inviteUrl)
   return json({
     inviteUrl,
     emailed: mail.emailed,

@@ -6,7 +6,7 @@ import { getDb } from './db'
 import { clientSessions } from './schema'
 import {
   CLIENT_COOKIE, CLIENT_MAX_AGE, SESSION_CONTEXT_PREFIX, credentialDigest,
-  inviteDigest, inviteMatchesDigest, isClientCredential, isClientId, isInviteToken,
+  isClientCredential, isClientId, isInviteToken, storedInviteDigest,
   issueClientCredential,
 } from './client-security'
 
@@ -26,7 +26,7 @@ export async function getClientSession(): Promise<{ client: Client; legacy: bool
     ))
     if (!session) return null
     const client = await getClientRow(session.clientId, { migrate: false })
-    if (!client || client.removedAt || !inviteMatchesDigest(client.token, session.inviteDigest)) return null
+    if (!client || client.removedAt || client.inviteDigest !== `h1.${session.inviteDigest}`) return null
     return { client, legacy: false }
   }
   if (isInviteToken(value)) {
@@ -39,13 +39,13 @@ export async function getClientSession(): Promise<{ client: Client; legacy: bool
 /** Issue an independent opaque credential. Only its digest, never the cookie value, is stored. */
 export async function establishClientSession(client: Client) {
   const current = await getClientSession()
-  if (current && !current.legacy && current.client.id === client.id && current.client.token === client.token) return
+  if (current && !current.legacy && current.client.id === client.id && current.client.inviteDigest === client.inviteDigest) return
   const db = await getDb()
   const jar = await cookies()
   const previous = jar.get(CLIENT_COOKIE)?.value
   const credential = issueClientCredential()
   await db.insert(clientSessions).values({
-    digest: credentialDigest(credential), clientId: client.id, inviteDigest: inviteDigest(client.token),
+    digest: credentialDigest(credential), clientId: client.id, inviteDigest: client.inviteDigest.slice(3),
     expiresAt: sql`now() + ${CLIENT_MAX_AGE} * interval '1 second'`,
   })
   if (isClientCredential(previous)) await db.delete(clientSessions).where(eq(clientSessions.digest, credentialDigest(previous)))
@@ -63,17 +63,17 @@ export async function clearClientSession() {
   jar.set(CLIENT_COOKIE, '', { ...cookieOptions(), maxAge: 0 })
 }
 
-/** New client API addresses contain a non-secret account ID, verified against the cookie.
- * Legacy invitation API addresses remain supported for cached older application bundles. */
-export async function resolveClientApiToken(segment: string): Promise<string> {
+/** Both current and cached API addresses require the client's authenticated cookie.
+ * A raw invitation can establish a session only through the dedicated entry flow. */
+export async function resolveClientApiInviteDigest(segment: string): Promise<string> {
+  const session = await getClientSession()
+  if (!session) return ''
   if (segment.startsWith(SESSION_CONTEXT_PREFIX)) {
     const id = segment.slice(SESSION_CONTEXT_PREFIX.length)
-    if (isClientId(id)) {
-      const session = await getClientSession()
-      return session?.client.id === id ? session.client.token : ''
-    }
+    return isClientId(id) && session.client.id === id ? session.client.inviteDigest : ''
   }
-  return isInviteToken(segment) ? segment : ''
+  return isInviteToken(segment) && storedInviteDigest(segment) === session.client.inviteDigest
+    ? session.client.inviteDigest : ''
 }
 
 /** Existing email links and bookmarks establish a session and then discard the secret from the URL. */

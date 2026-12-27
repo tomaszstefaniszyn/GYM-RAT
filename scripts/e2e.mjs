@@ -152,6 +152,7 @@ const clientId = created.data.client.id
 
 const context = `/api/client/session-${clientId}`
 const withoutCookie = await fetch(`${base}${context}/profile`)
+assert((await fetch(`${base}/api/client/${token}/profile`)).status === 404, 'sam link nie uprawnia do API')
 assert(withoutCookie.status === 404 || withoutCookie.status === 403, 'identyfikator klienta nie jest kluczem dostępu')
 const entry = await req(`/c/${token}`, { redirect: 'manual' })
 assert(entry.status === 303 && entry.headers.get('location') === '/panel', 'stare zaproszenie przekierowuje na adres bez tokenu')
@@ -233,8 +234,9 @@ assert(workoutEntry.status === 303 && workoutEntry.headers.get('location') === `
 const seen = await req(`/api/client/${token}/workouts/${plan.data.id}`)
 assert(seen.status === 200 && seen.data.blocks[0].exercises[0].opis === 'Plecy prosto', 'klient widzi plan')
 assert(seen.data.blocks[0].exercises[0].reps === '8 min', 'klient widzi tekstowe reps')
-const image = await fetch(`${base}/api/client/${token}/exercises/${exerciseId}/image`)
+const image = await fetch(`${base}/api/client/${token}/exercises/${exerciseId}/image`, { headers: { cookie: cookieHeader() } })
 assert(image.status === 200 && (image.headers.get('content-type') || '').includes('image'), 'klient widzi zdjęcie')
+assert((await fetch(`${base}/api/client/${token}/exercises/${exerciseId}/image`)).status === 404, 'sam token nie daje dostępu do prywatnego zdjęcia')
 const versionedImage = await req(`/api/client/${token}/exercises/${exerciseId}/image?v=123`)
 assert(versionedImage.status === 200 && versionedImage.headers.get('cache-control')?.includes('no-store') && !versionedImage.headers.get('cache-control')?.includes('public'), 'prywatne zdjęcie nie trafia do publicznego cache')
 
@@ -290,6 +292,20 @@ const foreignToggle = await req(`/api/client/${otherToken}/exercises/${exerciseI
   body: JSON.stringify({ done: true }),
 })
 assert(foreignToggle.status === 404, 'cudze ćwiczenie jest niedostępne')
+// Actually authenticate as the second client, in a separate cookie jar.
+const otherDevice = await fetch(`${base}/api/client/session`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: otherToken }) })
+assert(otherDevice.status === 200, 'drugie konto ma niezależną sesję')
+const otherCookie = otherDevice.headers.get('set-cookie').split(';')[0]
+const otherContext = `/api/client/session-${other.data.client.id}`
+for (const path of [`${context}/profile`, `${context}/avatar`, `${context}/workouts/${plan.data.id}`, `${otherContext}/workouts/${plan.data.id}`, `${otherContext}/exercises/${exerciseId}/image`, `/api/client/${token}/profile`]) {
+  const result = await fetch(`${base}${path}`, { headers: { cookie: otherCookie } })
+  assert(result.status === 404, 'odczyt danych innego klienta wymaga właściciela')
+}
+const otherWrite = await fetch(`${base}${otherContext}/exercises/${exerciseId}`, { method: 'PATCH', headers: { cookie: otherCookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ done: true }) })
+assert(otherWrite.status === 404, 'inne konto nie odhaczy cudzego ćwiczenia')
+assert((await fetch(`${base}${context}/profile`, { method: 'PATCH', headers: { cookie: otherCookie, 'Content-Type': 'application/json' }, body: '{}' })).status === 404, 'inne konto nie zmieni cudzego profilu')
+assert((await fetch(`${base}${context}/avatar`, { method: 'DELETE', headers: { cookie: otherCookie } })).status === 404, 'inne konto nie usunie cudzego zdjęcia')
+
 
 const today = warsawToday()
 const profileBody = {
@@ -390,11 +406,11 @@ const uploaded = await fetch(`${base}/api/trainer/clients/${clientId}/avatar`, {
   body: form,
 })
 assert(uploaded.status === 200, `avatar ${uploaded.status}`)
-const avatar = await fetch(`${base}/api/client/${token}/avatar`)
+const avatar = await fetch(`${base}/api/client/${token}/avatar`, { headers: { cookie: cookieHeader() } })
 assert(avatar.status === 200 && (avatar.headers.get('content-type') || '').includes('image'), 'klient czyta swój avatar')
 const removedAvatar = await req(`/api/client/${token}/avatar`, { method: 'DELETE' })
 assert(removedAvatar.status === 200, 'klient usuwa avatar')
-const avatarGone = await fetch(`${base}/api/client/${token}/avatar`)
+const avatarGone = await fetch(`${base}/api/client/${token}/avatar`, { headers: { cookie: cookieHeader() } })
 assert(avatarGone.status === 404, 'avatara już nie ma')
 
 const session = await fetch(`${base}/api/client/session`, {
@@ -548,7 +564,7 @@ const kept = await req(`/api/trainer/workouts/${plan.data.id}`)
 assert(kept.data.blocks[0].exercises[0].cwiczenie === 'Deska boczna', 'plan trzyma nazwę po usunięciu z biblioteki')
 assert(kept.data.blocks[0].exercises[0].reps === '30–45 s', 'plan trzyma reps')
 assert(kept.data.blocks[0].exercises[0].hasImage === true, 'plan trzyma zdjęcie')
-const keptImage = await fetch(`${base}/api/client/${token}/exercises/${exerciseId}/image`)
+const keptImage = await fetch(`${base}/api/client/${token}/exercises/${exerciseId}/image`, { headers: { cookie: cookieHeader() } })
 assert(keptImage.status === 200, 'zdjęcie planu działa po usunięciu z biblioteki')
 
 const beataProfile = await req(`/api/trainer/clients/${other.data.client.id}/profile`, {
@@ -600,6 +616,7 @@ assert(restored.status === 200, `ponowne zaproszenie ${restored.status} ${JSON.s
 assert(restored.data.client.id === other.data.client.id, 'ten sam rekord klienta')
 const freshToken = restored.data.inviteUrl.split('/c/')[1]
 assert(freshToken && freshToken !== otherToken, 'nowy token')
+assert((await req('/api/client/session', { method: 'POST', body: JSON.stringify({ token: freshToken }) })).status === 200, 'nowe zaproszenie ustanawia sesję')
 const back = await req(`/api/client/${freshToken}`)
 assert(back.status === 200 && back.data.workouts.length === 1, 'nowy link widzi historię treningów')
 const backProfile = await req(`/api/client/${freshToken}/profile`)
@@ -611,6 +628,21 @@ assert(dead.status === 403 || dead.status === 404, 'stary token dalej martwy')
 const listedBeata = (await req('/api/trainer/clients')).data.clients.find((item) => item.id === other.data.client.id)
 assert(listedBeata?.passSummary.used === 7 && listedBeata.passSummary.status === 'active', 'lista trenera ma ten sam karnet')
 assert(trainerUsedClass(listedBeata.passSummary), 'kolor 7/8 na liście')
+
+// Reissue without archiving: only a trainer may revoke an invitation and all its sessions.
+const renewPath = `/api/trainer/clients/${other.data.client.id}/invite`
+const priorClientCookie = jar.get('gr_client')
+assert((await fetch(`${base}${renewPath}`, { method: 'POST', headers: { cookie: `gr_client=${priorClientCookie}` } })).status === 401, 'klient nie może rotować linku')
+assert((await req(renewPath, { method: 'POST', headers: { 'Sec-Fetch-Site': 'cross-site' }, body: '{}' })).status === 403, 'rotacja wymaga własnego źródła')
+const renewed = await req(renewPath, { method: 'POST', body: '{}' })
+assert(renewed.status === 200, 'trener generuje nowy link')
+const renewedToken = renewed.data.inviteUrl.split('/c/')[1]
+assert(renewedToken && renewedToken !== freshToken, 'nowy sekret zaproszenia')
+assert((await fetch(`${base}/api/client/me`, { headers: { cookie: `gr_client=${priorClientCookie}` } })).status === 403, 'rotacja unieważnia dotychczasową sesję')
+assert((await req('/api/client/session', { method: 'POST', body: JSON.stringify({ token: freshToken }) })).status === 403, 'stare zaproszenie nie ustanawia sesji')
+assert((await req(`/c/${freshToken}`, { redirect: 'manual' })).headers.get('location') === '/panel?invite=invalid', 'stary link nie otwiera planu')
+assert((await req('/api/client/session', { method: 'POST', body: JSON.stringify({ token: renewedToken }) })).status === 200, 'nowy link ustanawia sesję')
+assert((await req(`${beataContext}/profile`)).data.goal === 'Mobilność', 'historia klienta bez zmian po rotacji')
 
 const firstLogout = await req('/api/trainer/logout', { method: 'POST', body: '{}' })
 assert(firstLogout.status === 200, 'pierwsze wylogowanie')

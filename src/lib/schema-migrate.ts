@@ -1,9 +1,10 @@
 import { LIBRARY_EXERCISES, normalizeExerciseName, seedExercisePhotoUrl } from './library-names'
+import { isStoredInviteDigest, storedInviteDigest } from './client-security'
 import { lockPublicAccess } from './lock-public'
 import { schemaSql } from './schema'
 
 /** Bump when schemaSql or the library seed changes. A matching row skips migration. */
-export const SCHEMA_VERSION = 8
+export const SCHEMA_VERSION = 9
 
 export const MIGRATION_LOCK = 847221904
 
@@ -69,6 +70,18 @@ export async function migrateSchema(db: Migrator) {
       [key, url],
     )
   }
+
+  // Convert existing invitations in place, keeping links and session digests valid.
+  // Idempotent under repeated migration, and never write raw tokens into logs.
+  const invitations = await db.unsafe("SELECT id, token FROM clients WHERE token !~ '^h1[.][0-9a-f]{64}$'")
+  for (const row of invitations) {
+    const token = String(row.token)
+    if (!isStoredInviteDigest(token)) {
+      await db.unsafe('UPDATE clients SET token = $1 WHERE id = $2', [storedInviteDigest(token), row.id])
+    }
+  }
+  const constraints = await db.unsafe("SELECT 1 FROM pg_constraint WHERE conrelid = 'public.clients'::regclass AND conname = 'clients_invite_digest_check'")
+  if (!constraints.length) await db.unsafe("ALTER TABLE clients ADD CONSTRAINT clients_invite_digest_check CHECK (token ~ '^h1[.][0-9a-f]{64}$')")
 
   await lockPublicAccess((statement) => db.unsafe(statement))
 }

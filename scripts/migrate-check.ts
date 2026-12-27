@@ -5,6 +5,7 @@ import { asc, eq, isNull } from 'drizzle-orm'
 import { closeDb, getDb } from '../src/lib/db'
 import { migrateLegacyBlocks } from '../src/lib/migrate'
 import { blocks, clients, exercises, workouts } from '../src/lib/schema'
+import { storedInviteDigest } from '../src/lib/client-security'
 import { createWorkout } from '../src/lib/data'
 
 function assert(condition: unknown, message: string) {
@@ -25,7 +26,7 @@ await db.insert(clients).values({
   id: clientId,
   name: 'Migracja',
   email: 'migracja@example.com',
-  token: 'a'.repeat(32),
+  inviteDigest: storedInviteDigest('a'.repeat(32)),
 })
 await db.insert(workouts).values({ id: workoutId, clientId, name: 'Stary', position: 0 })
 

@@ -4,7 +4,8 @@ export const clients = pgTable('clients', {
   id: uuid('id').primaryKey(),
   name: text('name').notNull(),
   email: text('email').notNull().unique(),
-  token: text('token').notNull().unique(),
+  // Physical column name retained for migration; contains h1-prefixed SHA-256, never a link.
+  inviteDigest: text('token').notNull().unique(),
   avatarData: text('avatar_data'),
   avatarMime: text('avatar_mime'),
   avatarPath: text('avatar_path'),

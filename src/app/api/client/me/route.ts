@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic'
 export async function GET() {
   const session = await getClientSession()
   if (!session) return json({ error: 'Brak dostępu.' }, 403)
-  const home = await getClientHome(session.client.token)
+  const home = await getClientHome(session.client.inviteDigest)
   if (!home) return json({ error: 'Brak dostępu.' }, 403)
   return json(home)
 }

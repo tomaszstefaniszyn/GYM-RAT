@@ -16,7 +16,8 @@
     "test:unit": "tsx scripts/pass-unit.ts",
     "test:security": "node --conditions=react-server --import tsx scripts/password-check.ts",
     "test:login-limit": "node --conditions=react-server --import tsx scripts/login-limit-check.ts",
-    "test:trainer-session": "node --conditions=react-server --import tsx scripts/trainer-session-check.ts"
+    "test:trainer-session": "node --conditions=react-server --import tsx scripts/trainer-session-check.ts",
+    "test:client-invite": "node --conditions=react-server --import tsx scripts/client-invite-check.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.3.14",

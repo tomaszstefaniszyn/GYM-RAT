@@ -1,5 +1,4 @@
 import 'server-only'
-import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { and, asc, eq, inArray, isNull, max, sql } from 'drizzle-orm'
 import {
   deleteStoredAvatar,
@@ -11,7 +10,7 @@ import {
   storeLibraryImage,
 } from './avatar-storage'
 import { getDb, type DbOptions } from './db'
-import { isClientId, isInviteToken } from './client-security'
+import { isClientId, isInviteToken, isStoredInviteDigest, issueInviteToken, storedInviteDigest } from './client-security'
 import { normalizeExerciseName, seedExercisePhotoUrl } from './library-names'
 import {
   ageYears,
@@ -34,7 +33,7 @@ const clientColumns = {
   id: clients.id,
   name: clients.name,
   email: clients.email,
-  token: clients.token,
+  inviteDigest: clients.inviteDigest,
   birthDate: clients.birthDate,
   weightKg: clients.weightKg,
   heightCm: clients.heightCm,
@@ -83,7 +82,7 @@ type ClientView = {
   id: string
   name: string
   email: string
-  token: string
+  inviteDigest: string
   birthDate: string | null
   weightKg: number | null
   heightCm: number | null
@@ -128,13 +127,6 @@ type LibraryView = {
 function iso(value: Date | string) {
   const date = value instanceof Date ? value : new Date(value)
   return date.toISOString()
-}
-
-function tokenMatches(stored: string, given: string) {
-  const actual = Buffer.from(stored)
-  const expected = Buffer.from(given)
-  if (actual.length !== expected.length) return false
-  return timingSafeEqual(actual, expected)
 }
 
 function isUniqueViolation(error: unknown) {
@@ -279,8 +271,8 @@ export async function getProfile(id: string) {
   return row ? mapProfile(row) : null
 }
 
-export async function getProfileByToken(token: string) {
-  const row = await getClientByToken(token)
+export async function getProfileByInviteDigest(digest: string) {
+  const row = await getClientByInviteDigest(digest)
   return row ? mapProfile(row) : null
 }
 
@@ -312,18 +304,20 @@ export async function createClient(input: { name: string; email: string }) {
   const name = input.name.trim()
   const [existing] = await db.select(clientColumns).from(clients).where(eq(clients.email, email))
   if (existing && !existing.removedAt) return { error: 'Ten e-mail jest już na liście.' as const }
+  const token = issueInviteToken()
+  const inviteDigest = storedInviteDigest(token)
   if (existing?.removedAt) {
     const [row] = await db
       .update(clients)
       .set({
         name,
-        token: randomBytes(32).toString('base64url'),
+        inviteDigest,
         removedAt: null,
         updatedAt: new Date(),
       })
       .where(eq(clients.id, existing.id))
       .returning()
-    return { client: row! }
+    return { client: row!, token }
   }
   const [maxRow] = await db.select({ value: max(clients.position) }).from(clients)
   try {
@@ -333,11 +327,11 @@ export async function createClient(input: { name: string; email: string }) {
         id: crypto.randomUUID(),
         name,
         email,
-        token: randomBytes(32).toString('base64url'),
+        inviteDigest,
         position: (maxRow?.value ?? -1) + 1,
       })
       .returning()
-    return { client: row! }
+    return { client: row!, token }
   } catch (error) {
     if (isUniqueViolation(error)) return { error: 'Ten e-mail jest już na liście.' as const }
     throw error
@@ -395,7 +389,7 @@ export async function archiveClient(id: string) {
   return db.transaction(async (tx) => {
     const [row] = await tx
       .update(clients)
-      .set({ removedAt: new Date(), token: randomBytes(32).toString('base64url'), updatedAt: new Date() })
+      .set({ removedAt: new Date(), inviteDigest: storedInviteDigest(issueInviteToken()), updatedAt: new Date() })
       .where(and(eq(clients.id, id), isNull(clients.removedAt)))
       .returning({ id: clients.id })
     if (row) await tx.delete(clientSessions).where(eq(clientSessions.clientId, id))
@@ -687,19 +681,39 @@ export async function saveWorkoutPlan(workoutId: string, input: PlanSaveInput): 
   return fresh
 }
 
+/** Only this entry point accepts a raw invitation, never an internal verifier. */
 export async function getClientByToken(token: string, options?: DbOptions) {
-  if (!isInviteToken(token)) return null
-  const db = await getDb(options)
-  const [person] = await db.select(clientColumns).from(clients).where(eq(clients.token, token))
-  if (!person || person.removedAt || !tokenMatches(person.token, token)) return null
-  return person
+  return isInviteToken(token) ? getClientByInviteDigest(storedInviteDigest(token), options) : null
 }
 
-export async function getClientHome(token: string): Promise<ClientHomeDTO | null> {
-  if (!isInviteToken(token)) return null
+/** Internal server-only lookup. The digest is never supplied directly by a browser. */
+export async function getClientByInviteDigest(digest: string, options?: DbOptions) {
+  if (!isStoredInviteDigest(digest)) return null
+  const db = await getDb(options)
+  const [person] = await db.select(clientColumns).from(clients).where(and(eq(clients.inviteDigest, digest), isNull(clients.removedAt)))
+  return person ?? null
+}
+
+/** Reissuing an invitation invalidates all existing sessions and the previous link. */
+export async function rotateClientInvite(id: string) {
+  if (!isClientId(id)) return null
   const db = await getDb()
-  const [person] = await db.select(clientColumns).from(clients).where(eq(clients.token, token))
-  if (!person || person.removedAt || !tokenMatches(person.token, token)) return null
+  const token = issueInviteToken()
+  return db.transaction(async (tx) => {
+    const [client] = await tx.update(clients)
+      .set({ inviteDigest: storedInviteDigest(token), updatedAt: new Date() })
+      .where(and(eq(clients.id, id), isNull(clients.removedAt)))
+      .returning({ id: clients.id, email: clients.email })
+    if (!client) return null
+    await tx.delete(clientSessions).where(eq(clientSessions.clientId, id))
+    return { client, token }
+  })
+}
+
+export async function getClientHome(digest: string): Promise<ClientHomeDTO | null> {
+  const person = await getClientByInviteDigest(digest)
+  if (!person) return null
+  const db = await getDb()
   const plans = await db
     .select({ id: workouts.id, name: workouts.name })
     .from(workouts)
@@ -714,22 +728,22 @@ export async function getClientHome(token: string): Promise<ClientHomeDTO | null
   }
 }
 
-export async function getWorkoutForToken(token: string, workoutId: string) {
-  if (!isInviteToken(token) || !isClientId(workoutId)) return null
+export async function getWorkoutForInviteDigest(digest: string, workoutId: string) {
+  if (!isStoredInviteDigest(digest) || !isClientId(workoutId)) return null
   const db = await getDb()
   const [access] = await db
     .select({
       clientId: clients.id,
       clientName: clients.name,
-      token: clients.token,
+      inviteDigest: clients.inviteDigest,
       removedAt: clients.removedAt,
       planId: workouts.id,
       planName: workouts.name,
     })
     .from(clients)
     .innerJoin(workouts, and(eq(workouts.id, workoutId), eq(workouts.clientId, clients.id)))
-    .where(eq(clients.token, token))
-  if (!access || access.removedAt || !tokenMatches(access.token, token)) return null
+    .where(and(eq(clients.inviteDigest, digest), isNull(clients.removedAt)))
+  if (!access) return null
   const blockRows = await db.select().from(blocks).where(eq(blocks.workoutId, workoutId)).orderBy(asc(blocks.position))
   const exerciseRows = await db.select(exerciseColumns).from(exercises).where(eq(exercises.workoutId, workoutId)).orderBy(asc(exercises.position))
   return {
@@ -746,9 +760,9 @@ export async function getWorkoutForToken(token: string, workoutId: string) {
   }
 }
 
-export async function setExerciseDoneForToken(token: string, exerciseId: string, done: boolean) {
+export async function setExerciseDoneForInviteDigest(digest: string, exerciseId: string, done: boolean) {
   if (!isClientId(exerciseId)) return null
-  const person = await getClientByToken(token)
+  const person = await getClientByInviteDigest(digest)
   if (!person) return null
   const db = await getDb()
   const [row] = await db
@@ -892,9 +906,9 @@ export async function readExerciseFile(id: string, options?: DbOptions) {
   })
 }
 
-export async function readClientAvatarFile(where: { id?: string; token?: string }) {
+export async function readClientAvatarFile(where: { id: string }) {
   const db = await getDb({ migrate: false })
-  const filter = where.id ? eq(clients.id, where.id) : eq(clients.token, where.token ?? '')
+  const filter = eq(clients.id, where.id)
   const [meta] = await db
     .select({
       id: clients.id,
@@ -917,9 +931,9 @@ export async function readClientAvatarFile(where: { id?: string; token?: string 
   return readStoredAvatar({ avatarData: blob.data, avatarMime: blob.mime, avatarPath: null })
 }
 
-export async function getExerciseImageForToken(token: string, exerciseId: string) {
+export async function getExerciseImageForInviteDigest(digest: string, exerciseId: string) {
   if (!isClientId(exerciseId)) return null
-  const person = await getClientByToken(token, { migrate: false })
+  const person = await getClientByInviteDigest(digest, { migrate: false })
   if (!person) return null
   const db = await getDb({ migrate: false })
   const [owner] = await db
