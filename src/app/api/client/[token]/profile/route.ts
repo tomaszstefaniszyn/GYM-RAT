@@ -1,3 +1,4 @@
+import { resolveClientApiToken } from '@/lib/client-session'
 import { getProfileByToken, updateProfile } from '@/lib/data'
 import { json, readBody, rejectCrossSite } from '@/lib/http'
 import { clientPassChangeRejected, validateProfile } from '@/lib/pass'
@@ -8,7 +9,8 @@ export const dynamic = 'force-dynamic'
 type Ctx = { params: Promise<{ token: string }> }
 
 export async function GET(_req: Request, ctx: Ctx) {
-  const { token } = await ctx.params
+  const { token: access } = await ctx.params
+  const token = await resolveClientApiToken(access)
   const profile = await getProfileByToken(token)
   if (!profile) return json({ error: 'Nie znaleziono planu.' }, 404)
   return json(profile)
@@ -17,7 +19,8 @@ export async function GET(_req: Request, ctx: Ctx) {
 export async function PATCH(req: Request, ctx: Ctx) {
   const blocked = rejectCrossSite(req)
   if (blocked) return blocked
-  const { token } = await ctx.params
+  const { token: access } = await ctx.params
+  const token = await resolveClientApiToken(access)
   const existing = await getProfileByToken(token)
   if (!existing) return json({ error: 'Nie znaleziono planu.' }, 404)
   const body = await readBody<unknown>(req)

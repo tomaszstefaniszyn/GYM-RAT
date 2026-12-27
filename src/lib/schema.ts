@@ -80,7 +80,14 @@ export const trainerLoginLimits = pgTable('trainer_login_limits', {
   expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
 })
 
-export const schema = { clients, workouts, blocks, exercises, libraryExercises, trainerLoginLimits }
+export const clientSessions = pgTable('client_sessions', {
+  digest: text('digest').primaryKey(),
+  clientId: uuid('client_id').notNull().references(() => clients.id, { onDelete: 'cascade' }),
+  inviteDigest: text('invite_digest').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
+})
+
+export const schema = { clients, workouts, blocks, exercises, libraryExercises, trainerLoginLimits, clientSessions }
 
 export const schemaSql = `
 CREATE TABLE IF NOT EXISTS clients (
@@ -174,6 +181,16 @@ CREATE TABLE IF NOT EXISTS trainer_login_limits (
 );
 
 CREATE INDEX IF NOT EXISTS trainer_login_limits_expires_idx ON trainer_login_limits(expires_at);
+
+CREATE TABLE IF NOT EXISTS client_sessions (
+  digest text PRIMARY KEY,
+  client_id uuid NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  invite_digest text NOT NULL,
+  expires_at timestamptz NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS client_sessions_client_idx ON client_sessions(client_id);
+CREATE INDEX IF NOT EXISTS client_sessions_expires_idx ON client_sessions(expires_at);
 
 CREATE TABLE IF NOT EXISTS schema_version (
   id integer PRIMARY KEY,

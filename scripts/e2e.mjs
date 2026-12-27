@@ -143,6 +143,22 @@ assert(!created.data.emailText.includes('abo otworzyć'), 'bez literówki abo')
 const token = created.data.inviteUrl.split('/c/')[1]
 const clientId = created.data.client.id
 
+const context = `/api/client/session-${clientId}`
+const withoutCookie = await fetch(`${base}${context}/profile`)
+assert(withoutCookie.status === 404 || withoutCookie.status === 403, 'identyfikator klienta nie jest kluczem dostępu')
+const entry = await req(`/c/${token}`, { redirect: 'manual' })
+assert(entry.status === 303 && entry.headers.get('location') === '/panel', 'stare zaproszenie przekierowuje na adres bez tokenu')
+const sessionCookie = entry.headers.get('set-cookie') || ''
+assert(sessionCookie.includes('gr_client=s1.') && !sessionCookie.includes(token) && /httponly/i.test(sessionCookie), 'osobne ciasteczko sesji HttpOnly bez tokenu zaproszenia')
+assert(/no-store/.test(entry.headers.get('cache-control') || ''), 'zaproszenie nie jest cacheowane')
+const canonical = await req('/panel')
+assert(canonical.status === 200 && typeof canonical.data === 'string' && !canonical.data.includes(token) && canonical.data.includes('Mój profil'), 'panel nie przesyła tokenu w HTML')
+const manifest = await req('/api/manifest-klient')
+assert(manifest.data.id === '/panel' && manifest.data.start_url === '/panel' && !JSON.stringify(manifest.data).includes(token), 'manifest nie zawiera klucza')
+const cookieProfile = await req(`${context}/profile`)
+assert(cookieProfile.status === 200 && cookieProfile.data.id === clientId, 'API używa sesji zamiast tokenu')
+const invalidEntry = await req('/c/invalid-token', { redirect: 'manual' })
+assert(invalidEntry.status === 303 && invalidEntry.headers.get('location') === '/panel?invite=invalid', 'nieprawidłowe zaproszenie odrzucone')
 const home = await req(`/api/client/${token}`)
 assert(home.status === 200 && home.data.workouts.length === 0, 'pusty panel klienta')
 
@@ -199,6 +215,13 @@ assert(saved.data.blocks[0].exercises[0].reps === '8 min', 'reps zostaje tekstem
 assert(saved.data.blocks[0].exercises[0].hasImage === true, 'zdjęcie ćwiczenia')
 assert(saved.data.blocks[1].name === 'Siła', 'nowy blok')
 const exerciseId = saved.data.blocks[0].exercises[0].id
+const secureWorkout = await req(`${context}/workouts/${plan.data.id}`)
+assert(secureWorkout.status === 200 && secureWorkout.data.id === plan.data.id, 'trening dostępny przez sesję')
+const secureImage = await req(`${context}/exercises/${exerciseId}/image`)
+assert(secureImage.status === 200 && secureImage.headers.get('content-type').startsWith('image/'), 'zdjęcie dostępne przez sesję')
+const workoutEntry = await req(`/c/${token}/trening/${plan.data.id}`, { redirect: 'manual' })
+assert(workoutEntry.status === 303 && workoutEntry.headers.get('location') === `/panel/trening/${plan.data.id}`, 'stary link treningu bezpiecznie przekierowuje')
+
 
 const seen = await req(`/api/client/${token}/workouts/${plan.data.id}`)
 assert(seen.status === 200 && seen.data.blocks[0].exercises[0].opis === 'Plecy prosto', 'klient widzi plan')
@@ -376,6 +399,15 @@ const setCookie = session.headers.get('set-cookie') || ''
 assert(session.status === 200 && setCookie.includes('gr_client'), 'sesja klienta')
 const me = await fetch(`${base}/api/client/me`, { headers: { cookie: setCookie.split(';')[0] } })
 assert(me.status === 200, 'panel pamięta ciasteczko')
+const upgraded = await fetch(`${base}/api/client/session`, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie: `gr_client=${token}` }, body: '{}' })
+const upgradedCookie = upgraded.headers.get('set-cookie') || ''
+assert(upgraded.status === 200 && upgradedCookie.includes('gr_client=s1.') && !upgradedCookie.includes(token), 'stare ciasteczko migruje bez nowego zaproszenia')
+const logout = await fetch(`${base}/api/client/session/logout`, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie: upgradedCookie.split(';')[0] }, body: JSON.stringify({ clientId }) })
+assert(logout.status === 200 && /Max-Age=0/i.test(logout.headers.get('set-cookie') || ''), 'wylogowanie usuwa sesję')
+const replay = await fetch(`${base}/api/client/me`, { headers: { cookie: upgradedCookie.split(';')[0] } })
+assert(replay.status === 403, 'kopii wylogowanego ciasteczka nie można ponownie użyć')
+const deniedCrossSite = await req(`${context}/profile`, { method: 'PATCH', headers: { 'Sec-Fetch-Site': 'cross-site' }, body: '{}' })
+assert(deniedCrossSite.status === 403, 'cross-site nie może zmienić profilu')
 
 const lockedProfile = await fetch(`${base}/api/trainer/clients/${clientId}/profile`, { method: 'PATCH' })
 assert(lockedProfile.status === 401, 'profil trenera wymaga sesji')
@@ -532,6 +564,10 @@ const beataPlan = await req(`/api/trainer/clients/${other.data.client.id}/workou
 assert(beataPlan.status === 200, 'trening Beaty')
 const beataSession = await req('/api/client/session', { method: 'POST', body: JSON.stringify({ token: otherToken }) })
 assert(beataSession.status === 200, 'sesja Beaty')
+const wrongContext = await req(`${context}/profile`)
+assert(wrongContext.status === 404 || wrongContext.status === 403, 'sesja Beaty nie może odczytać innego kontekstu klienta')
+const beataContext = `/api/client/session-${other.data.client.id}`
+assert((await req(`${beataContext}/profile`)).status === 200, 'sesja Beaty odczytuje własny profil')
 const archived = await req(`/api/trainer/clients/${other.data.client.id}/archive`, { method: 'POST', body: '{}' })
 assert(archived.status === 200, 'trener ukrywa klienta')
 const afterArchive = await req('/api/trainer/clients')
@@ -546,6 +582,7 @@ const oldSession = await req('/api/client/session', { method: 'POST', body: JSON
 assert(oldSession.status === 403 || oldSession.status === 404, 'sesja odrzucona')
 const oldMe = await req('/api/client/me')
 assert(oldMe.status === 403 || oldMe.status === 404, `aktywna sesja nie działa: ${oldMe.status}`)
+assert((await req(`${beataContext}/profile`)).status === 404, 'archiwizacja unieważnia sesję oraz klucz')
 const trainerGone = await req(`/api/trainer/clients/${other.data.client.id}`)
 assert(trainerGone.status === 404, 'ukryty klient nie otwiera się w panelu')
 const restored = await req('/api/trainer/clients', {

@@ -10,38 +10,26 @@ import { ArrowIcon, DumbbellIcon, Logo, PersonIcon } from './mark'
 
 const STORAGE_KEY = 'gr_client_token'
 
-export function ClientHome({ token, initial }: { token: string; initial: ClientHomeDTO }) {
+export function ClientHome({ apiBase, initial }: { apiBase: string; initial: ClientHomeDTO }) {
   const [home, setHome] = useState(initial)
   const [gone, setGone] = useState(false)
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, token)
-    let cancelled = false
+    // Convert a legacy cookie once. A successful session no longer needs localStorage.
     void fetch('/api/client/session', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token }),
-    }).finally(() => {
-      if (cancelled) return
-      let link = document.querySelector<HTMLLinkElement>('link[data-client-manifest]')
-      if (!link) {
-        link = document.createElement('link')
-        link.rel = 'manifest'
-        link.dataset.clientManifest = '1'
-        document.head.appendChild(link)
-      }
-      link.href = `/api/manifest-klient?v=${Date.now()}`
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [token])
+      body: '{}',
+    }).then((res) => {
+      if (res.ok) localStorage.removeItem(STORAGE_KEY)
+    }).catch(() => undefined)
+  }, [apiBase])
 
   usePoll(async () => {
     try {
-      setHome(await api<ClientHomeDTO>(`/api/client/${token}`))
+      setHome(await api<ClientHomeDTO>(apiBase))
     } catch (error) {
-      if (error instanceof ApiError && (error.status === 404 || error.status === 403)) setGone(true)
+      if (error instanceof ApiError && [401, 403, 404].includes(error.status)) setGone(true)
     }
   }, 3000)
 
@@ -63,7 +51,7 @@ export function ClientHome({ token, initial }: { token: string; initial: ClientH
             <b>GYM</b> RAT
           </div>
         </div>
-        <Link href={`/c/${token}/profil`} className="profile-link">
+        <Link href="/panel/profil" className="profile-link">
           <span className="profile-ico">
             <PersonIcon />
           </span>
@@ -93,7 +81,7 @@ export function ClientHome({ token, initial }: { token: string; initial: ClientH
                   <div className="plan-sub">Plan od Twojego trenera</div>
                 </div>
               </div>
-              <Link className="btn-black" href={`/c/${token}/trening/${workout.id}`}>
+              <Link className="btn-black" href={`/panel/trening/${workout.id}`}>
                 Otwórz trening
                 <ArrowIcon />
               </Link>
@@ -160,12 +148,13 @@ export function OpenInvite() {
       body: JSON.stringify({ token }),
     }).then((res) => {
       if (res.ok) {
-        window.location.replace(`/c/${token}`)
+        localStorage.removeItem(STORAGE_KEY)
+        window.location.replace('/panel')
         return
       }
-      localStorage.removeItem(STORAGE_KEY)
+      if (res.status === 403) localStorage.removeItem(STORAGE_KEY)
       setChecking(false)
-    })
+    }).catch(() => setChecking(false))
   }, [])
 
   return (

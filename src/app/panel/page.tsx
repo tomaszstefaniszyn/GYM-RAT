@@ -1,16 +1,16 @@
-import { redirect } from 'next/navigation'
-import { OpenInvite } from '@/components/client-home'
-import { getClientTokenFromCookie } from '@/lib/auth'
-import { getClientByToken } from '@/lib/data'
+import { ClientHome, InvalidLink, OpenInvite } from '@/components/client-home'
+import { getClientSession } from '@/lib/client-session'
+import { getClientHome } from '@/lib/data'
 
 export const dynamic = 'force-dynamic'
 
-export default async function PanelPage() {
-  const token = await getClientTokenFromCookie()
-  if (token && (await getClientByToken(token))) redirect(`/c/${token}`)
+export default async function PanelPage({ searchParams }: { searchParams: Promise<{ invite?: string }> }) {
+  if ((await searchParams).invite === 'invalid') return <main className="shell"><InvalidLink /></main>
+  const session = await getClientSession()
+  const home = session ? await getClientHome(session.client.token) : null
   return (
     <main className="shell">
-      <OpenInvite />
+      {session && home ? <ClientHome apiBase={`/api/client/session-${session.client.id}`} initial={home} /> : <OpenInvite />}
     </main>
   )
 }

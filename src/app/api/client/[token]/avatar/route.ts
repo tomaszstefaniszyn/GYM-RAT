@@ -1,3 +1,4 @@
+import { resolveClientApiToken } from '@/lib/client-session'
 import { clearClientAvatar, getClientByToken, readClientAvatarFile, saveClientAvatarBytes } from '@/lib/data'
 import { json, rejectCrossSite } from '@/lib/http'
 import { fileResponse, readFormImage } from '@/lib/image-payload'
@@ -8,7 +9,8 @@ export const dynamic = 'force-dynamic'
 type Ctx = { params: Promise<{ token: string }> }
 
 export async function GET(_req: Request, ctx: Ctx) {
-  const { token } = await ctx.params
+  const { token: access } = await ctx.params
+  const token = await resolveClientApiToken(access)
   const client = await getClientByToken(token, { migrate: false })
   if (!client) return json({ error: 'Nie znaleziono planu.' }, 404)
   const file = await readClientAvatarFile({ id: client.id })
@@ -19,7 +21,8 @@ export async function GET(_req: Request, ctx: Ctx) {
 export async function POST(req: Request, ctx: Ctx) {
   const blocked = rejectCrossSite(req)
   if (blocked) return blocked
-  const { token } = await ctx.params
+  const { token: access } = await ctx.params
+  const token = await resolveClientApiToken(access)
   const client = await getClientByToken(token)
   if (!client) return json({ error: 'Nie znaleziono planu.' }, 404)
   const incoming = await readFormImage(req)
@@ -37,7 +40,8 @@ export async function POST(req: Request, ctx: Ctx) {
 export async function DELETE(req: Request, ctx: Ctx) {
   const blocked = rejectCrossSite(req)
   if (blocked) return blocked
-  const { token } = await ctx.params
+  const { token: access } = await ctx.params
+  const token = await resolveClientApiToken(access)
   const client = await getClientByToken(token)
   if (!client) return json({ error: 'Nie znaleziono planu.' }, 404)
   const updated = await clearClientAvatar(client.id)

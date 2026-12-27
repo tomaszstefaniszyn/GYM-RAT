@@ -5,8 +5,6 @@ import { trainerPasswordOk } from './password'
 import { issueTrainerToken, trainerSigningKey, verifyTrainerToken, TRAINER_MAX_AGE } from './trainer-security'
 
 export const TRAINER_COOKIE = 'gr_trainer'
-export const CLIENT_COOKIE = 'gr_client'
-const CLIENT_MAX_AGE = 60 * 60 * 24 * 400
 
 function cookieBase() {
   return {
@@ -61,14 +59,4 @@ export async function requestTrainerLogin(
   if (!passwordOk || !emailOk) return { ok: false, error: TRAINER_LOGIN_ERROR }
   await createTrainerSession(normalized, key)
   return { ok: true }
-}
-
-export async function setClientCookie(token: string) {
-  const jar = await cookies()
-  jar.set(CLIENT_COOKIE, token, { ...cookieBase(), maxAge: CLIENT_MAX_AGE })
-}
-
-export async function getClientTokenFromCookie() {
-  const jar = await cookies()
-  return jar.get(CLIENT_COOKIE)?.value ?? null
 }

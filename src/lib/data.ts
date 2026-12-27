@@ -11,6 +11,7 @@ import {
   storeLibraryImage,
 } from './avatar-storage'
 import { getDb, type DbOptions } from './db'
+import { isClientId, isInviteToken } from './client-security'
 import { normalizeExerciseName, seedExercisePhotoUrl } from './library-names'
 import {
   ageYears,
@@ -25,7 +26,7 @@ import {
   type PassTypeId,
   type ProfileInput,
 } from './pass'
-import { blocks, clients, exercises, libraryExercises, workouts } from './schema'
+import { blocks, clients, clientSessions, exercises, libraryExercises, workouts } from './schema'
 import type { ClientHomeDTO, ClientListItem, ExerciseDTO, LibraryExerciseDTO, ProfileDTO, WorkoutDTO } from './types'
 
 /** Lists and polls must not pull base64 image bytes. Presence is a boolean; the file is read only when an image URL is opened. */
@@ -391,16 +392,15 @@ export async function updateWorkoutPlanDate(id: string, planDate: string) {
  */
 export async function archiveClient(id: string) {
   const db = await getDb()
-  const [row] = await db
-    .update(clients)
-    .set({
-      removedAt: new Date(),
-      token: randomBytes(32).toString('base64url'),
-      updatedAt: new Date(),
-    })
-    .where(and(eq(clients.id, id), isNull(clients.removedAt)))
-    .returning()
-  return Boolean(row)
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(clients)
+      .set({ removedAt: new Date(), token: randomBytes(32).toString('base64url'), updatedAt: new Date() })
+      .where(and(eq(clients.id, id), isNull(clients.removedAt)))
+      .returning({ id: clients.id })
+    if (row) await tx.delete(clientSessions).where(eq(clientSessions.clientId, id))
+    return Boolean(row)
+  })
 }
 
 export async function deleteClient(id: string) {
@@ -688,7 +688,7 @@ export async function saveWorkoutPlan(workoutId: string, input: PlanSaveInput): 
 }
 
 export async function getClientByToken(token: string, options?: DbOptions) {
-  if (!token || token.length < 20) return null
+  if (!isInviteToken(token)) return null
   const db = await getDb(options)
   const [person] = await db.select(clientColumns).from(clients).where(eq(clients.token, token))
   if (!person || person.removedAt || !tokenMatches(person.token, token)) return null
@@ -696,7 +696,7 @@ export async function getClientByToken(token: string, options?: DbOptions) {
 }
 
 export async function getClientHome(token: string): Promise<ClientHomeDTO | null> {
-  if (!token || token.length < 20) return null
+  if (!isInviteToken(token)) return null
   const db = await getDb()
   const [person] = await db.select(clientColumns).from(clients).where(eq(clients.token, token))
   if (!person || person.removedAt || !tokenMatches(person.token, token)) return null
@@ -715,7 +715,7 @@ export async function getClientHome(token: string): Promise<ClientHomeDTO | null
 }
 
 export async function getWorkoutForToken(token: string, workoutId: string) {
-  if (!token || token.length < 20) return null
+  if (!isInviteToken(token) || !isClientId(workoutId)) return null
   const db = await getDb()
   const [access] = await db
     .select({
@@ -747,6 +747,7 @@ export async function getWorkoutForToken(token: string, workoutId: string) {
 }
 
 export async function setExerciseDoneForToken(token: string, exerciseId: string, done: boolean) {
+  if (!isClientId(exerciseId)) return null
   const person = await getClientByToken(token)
   if (!person) return null
   const db = await getDb()
@@ -917,6 +918,7 @@ export async function readClientAvatarFile(where: { id?: string; token?: string 
 }
 
 export async function getExerciseImageForToken(token: string, exerciseId: string) {
+  if (!isClientId(exerciseId)) return null
   const person = await getClientByToken(token, { migrate: false })
   if (!person) return null
   const db = await getDb({ migrate: false })

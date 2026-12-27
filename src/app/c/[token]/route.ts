@@ -1,0 +1,8 @@
+import { enterClientPanel } from '@/lib/client-session'
+
+export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+
+export async function GET(_req: Request, ctx: { params: Promise<{ token: string }> }) {
+  return enterClientPanel((await ctx.params).token, '/panel')
+}

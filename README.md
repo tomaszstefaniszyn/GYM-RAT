@@ -67,11 +67,12 @@ npm run e2e
 **Klient**
 
 1. Otwiera link z maila. Token jest długi i nie do zgadnięcia.
-2. Telefon zapamiętuje klienta (ciasteczko na rok oraz `localStorage`), więc ikona PWA otwiera ten sam plan.
+2. Link zaproszenia wymienia token na niezależną sesję w ciasteczku HttpOnly, po czym przekierowuje do `/panel`. Ikona PWA otwiera plan z tej sesji.
 3. Ekran główny: logo, „GYM RAT”, „Mój profil” i kafelki treningów. Pusty plan ma czytelny stan.
-4. Trening jest tylko do odczytu poza checkboxem wykonania i rozwijaniem bloków oraz opisów. Klient edytuje wyłącznie własny profil (w tym karnet i wejścia). Próba zapisu struktury treningu zwraca 403.
+4. Trening jest tylko do odczytu poza checkboxem wykonania i rozwijaniem bloków oraz opisów. Klient edytuje wyłącznie własny profil, bez uprawnień do zmiany karnetu i wejść. Próba zapisu struktury treningu zwraca 403.
+5. W profilu klient może się wylogować. Aby wrócić, otwiera ponownie zaproszenie.
 
-Gdy klient wejdzie na `/panel` bez linku, zobaczy prośbę o otwarcie maila. Jeśli telefon już pamięta token, `/panel` przenosi do planu.
+Gdy klient wejdzie na `/panel` bez aktywnej sesji, zobaczy prośbę o otwarcie maila. Poprzednio zapisany token w localStorage jest migrowany do nowej sesji przy pierwszym otwarciu, a następnie usuwany.
 
 ## Konta, sekrety i deploy
 
@@ -195,7 +196,13 @@ Allowlista: `TRAINER_EMAILS=a@b.pl,c@d.pl`. Usunięcie adresu ze zmiennej uniewa
 
 Logowanie jest ograniczone do 12 prób na adres IP i 100 prób łącznie w ciągu 15 minut od pierwszej próby w danym oknie. Liczą się również udane logowania. Po przekroczeniu limitu API zwraca 429 z `Retry-After`; blokada nie przedłuża się od kolejnych prób. Liczniki są współdzielone przez instancje aplikacji w tabeli `trainer_login_limits`, objętej RLS; nie zapisują surowych adresów IP ani e-maili. Na Vercelu używany jest nagłówek IP ustawiony przez platformę; poza Vercel lub gdy brakuje prawidłowego adresu stosowany jest wspólny licznik. Przy awarii bazy logowanie zwraca 503. Ogólny limit może tymczasowo ograniczyć także poprawne logowanie podczas rozproszonego ataku, dlatego zalecane jest dodatkowe filtrowanie ruchu na brzegu.
 
-Przed wdrożeniem tej wersji ustaw komplet nowych zmiennych produkcyjnych w Vercel, odrębne testowe wartości dla Preview i uruchom `npm run test:security`, `npm run test:login-limit` oraz lokalne E2E. Po wdrożeniu trener zaloguje się ponownie. Nie zmieniaj ani nie kopiuj sekretów do repozytorium. Przetestuj aktualizację na oddzielnej bazie, bez danych klientów. Linki klienta nadal działają jak wcześniej; zmiana tego mechanizmu wymaga planu migracji.
+Przed wdrożeniem tej wersji ustaw komplet nowych zmiennych produkcyjnych w Vercel, odrębne testowe wartości dla Preview i uruchom `npm run test:security`, `npm run test:login-limit` oraz lokalne E2E. Po wdrożeniu trener zaloguje się ponownie. Nie zmieniaj ani nie kopiuj sekretów do repozytorium. Przetestuj aktualizację na oddzielnej bazie, bez danych klientów. Istniejące linki klienta nadal działają; testy obejmują migrację mechanizmu sesji.
+
+## Sesje klienta i zaproszenia
+
+Istniejące adresy `/c/<token>` oraz odnośniki do profilu i treningu pozostają ważne. Serwer po weryfikacji przekierowuje klienta na adres bez klucza: `/panel`, `/panel/profil` lub `/panel/trening/<id>`. Nowe sesje wykorzystują niezależne losowe ciasteczko `gr_client` (HttpOnly, SameSite=Lax, Secure na HTTPS). W tabeli `client_sessions` objętej RLS przechowywany jest wyłącznie skrót klucza sesji, identyfikator klienta, skrót aktualnego zaproszenia i data wygaśnięcia. Utrzymano 400-dniową ważność sesji dla zgodności z poprzednim PWA. Wylogowanie usuwa konkretną sesję w bazie; archiwizacja lub zmiana tokenu zaproszenia unieważnia wszystkie powiązane sesje. Istniejące ciasteczka i localStorage są migrowane przy pierwszym otwarciu. Nowy manifest ma stałe `id` i `start_url` `/panel`; stare skróty z adresem zaproszenia nadal przekierowują do panelu.
+
+Nowe adresy API wykorzystują niebędący sekretem identyfikator klienta i sprawdzają tożsamość w ciasteczku. Dzięki temu stare otwarte karty nie uzyskują dostępu do innego konta po zmianie sesji. Na czas migracji nadal wspierane są starsze adresy API z tokenem zaproszenia. Token pierwotnego zaproszenia pozostaje wielokrotnego użytku (traktuj go jak hasło); jest przechowywany w bazie dla zgodności z istniejącymi linkami i ponowną wysyłką. Przejście na skróty lub szyfrowanie samych zaproszeń wymaga osobnego planu kluczy i rotacji. Przed produkcją zweryfikuj istniejące skróty PWA na telefonach klientów.
 
 ## Bezpieczeństwo obrazów
 

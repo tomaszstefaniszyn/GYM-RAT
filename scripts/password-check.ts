@@ -1,11 +1,24 @@
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
+import { credentialDigest, inviteDigest, inviteMatchesDigest, isClientCredential, isInviteToken, issueClientCredential } from '../src/lib/client-security.ts'
 import { createHmac } from 'node:crypto'
 import { appBaseUrl, trainerAllowlist } from '../src/lib/config.ts'
 import sharp from 'sharp'
 import { decodeDataImage, fileResponse, readFormImage } from '../src/lib/image-payload.ts'
 import { passwordMatches, trainerSigningKey, issueTrainerToken, verifyTrainerToken, TRAINER_MAX_AGE } from '../src/lib/trainer-security.ts'
 
+const invite = randomBytes(32).toString('base64url')
+const clientCredential = issueClientCredential()
+assert.ok(isInviteToken(invite))
+assert.ok(!isInviteToken('a'.repeat(129)))
+assert.ok(!isInviteToken(clientCredential))
+assert.ok(isClientCredential(clientCredential))
+assert.ok(!isClientCredential(invite))
+assert.notEqual(credentialDigest(clientCredential), clientCredential)
+assert.notEqual(credentialDigest(clientCredential), credentialDigest(issueClientCredential()))
+assert.equal(inviteMatchesDigest(invite, inviteDigest(invite)), true)
+assert.equal(inviteMatchesDigest(invite + 'x', inviteDigest(invite)), false)
+assert.equal(inviteMatchesDigest(invite, 'x'), false)
 const password = randomBytes(24).toString('hex')
 const secret = randomBytes(32).toString('hex')
 const email = 'trainer@example.invalid'

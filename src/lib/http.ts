@@ -20,6 +20,7 @@ export async function readBody<T>(req: Request): Promise<T | null> {
 }
 
 export function rejectCrossSite(req: Request) {
+  if (req.headers.get('sec-fetch-site') === 'cross-site') return json({ error: 'Niedozwolone źródło.' }, 403)
   const origin = req.headers.get('origin')
   if (!origin) return null
   const hostHeader = req.headers.get('x-forwarded-host') ?? req.headers.get('host')

@@ -114,12 +114,14 @@ export function ProfileForm({
   saveUrl,
   avatarUrl,
   lockPass = false,
+  clientLogout = false,
 }: {
   initial: ProfileDTO
   backHref: string
   saveUrl: string
   avatarUrl: string
   lockPass?: boolean
+  clientLogout?: boolean
 }) {
   const fileRef = useRef<HTMLInputElement>(null)
   const [name, setName] = useState(initial.name)
@@ -220,6 +222,20 @@ export function ProfileForm({
     }
   }
 
+  async function logout() {
+    if (!window.confirm('Wylogować się z panelu klienta? Aby wrócić, otwórz link z zaproszenia.')) return
+    setBusy(true)
+    setError(null)
+    try {
+      await api('/api/client/session/logout', { method: 'POST', body: JSON.stringify({ clientId: initial.id }) })
+      localStorage.removeItem('gr_client_token')
+      window.location.replace('/panel')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Nie udało się wylogować.')
+      setBusy(false)
+    }
+  }
+
   return (
     <>
       <header className="topbar center">
@@ -227,7 +243,7 @@ export function ProfileForm({
           <BackIcon />
         </Link>
         <h1>Mój profil</h1>
-        <span className="icon-btn" aria-hidden="true" />
+        {clientLogout ? <button type="button" className="text-btn" disabled={busy} onClick={() => void logout()}>Wyloguj</button> : <span className="icon-btn" aria-hidden="true" />}
       </header>
       <form id="profile-form" onSubmit={(event) => void onSubmit(event)}>
         <div className="photo-block">
