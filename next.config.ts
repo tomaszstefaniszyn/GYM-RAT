@@ -16,6 +16,10 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        source: '/trener/:path*',
+        headers: [{ key: 'Cache-Control', value: 'private, no-store' }, { key: 'X-Robots-Tag', value: 'noindex, nofollow' }],
+      },
+      {
         source: '/panel/:path*',
         headers: [{ key: 'Cache-Control', value: 'private, no-store' }, { key: 'X-Robots-Tag', value: 'noindex, nofollow' }],
       },

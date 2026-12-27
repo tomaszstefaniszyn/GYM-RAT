@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 
 export const TRAINER_MAX_AGE = 60 * 60 * 24 * 7
 export const MIN_TRAINER_PASSWORD_LENGTH = 16
@@ -20,42 +20,26 @@ export function passwordMatches(input: unknown, configured: unknown): boolean {
   return timingSafeEqual(hash(input), hash(configured))
 }
 
-/** A different key from the legacy cookie; rotating either credential invalidates all sessions. */
-export function trainerSigningKey(secret: unknown, password: unknown): Buffer | null {
+/** Derive a dedicated key; rotating either credential invalidates all sessions. */
+export function trainerSessionKey(secret: unknown, password: unknown): Buffer | null {
   if (typeof secret !== 'string' || secret.trim().length < MIN_SESSION_SECRET_LENGTH ||
       !validTrainerPassword(password)) return null
   return createHmac('sha256', secret.trim())
-    .update('gymrat-trainer-session-v2\0')
+    .update('gymrat-trainer-session-v3\0')
     .update(password)
     .digest()
 }
 
-export function issueTrainerToken(email: string, key: Buffer, now = Math.floor(Date.now() / 1000)): string {
-  const payload: TrainerPayload = { email, exp: now + TRAINER_MAX_AGE }
-  const body = Buffer.from(JSON.stringify(payload)).toString('base64url')
-  const sig = createHmac('sha256', key).update(body).digest('base64url')
-  return `${body}.${sig}`
+/** The cookie is a random bearer credential, not a self-contained signed identity. */
+export function issueTrainerCredential() {
+  return `t1.${randomBytes(32).toString('base64url')}`
 }
 
-export function verifyTrainerToken(
-  token: string | null | undefined,
-  key: Buffer | null,
-  isAllowed: (email: string) => boolean,
-  now = Math.floor(Date.now() / 1000),
-): TrainerPayload | null {
-  if (!token || !key || token.length > 2048) return null
-  const parts = token.split('.')
-  if (parts.length !== 2) return null
-  const [body, sig] = parts
-  if (!body || !sig || !/^[A-Za-z0-9_-]+$/.test(body) || !/^[A-Za-z0-9_-]{43}$/.test(sig)) return null
-  const expected = createHmac('sha256', key).update(body).digest('base64url')
-  if (!timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null
-  try {
-    const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as TrainerPayload
-    if (typeof payload?.email !== 'string' || !Number.isSafeInteger(payload.exp) ||
-        payload.exp <= now || payload.exp > now + TRAINER_MAX_AGE || !isAllowed(payload.email)) return null
-    return payload
-  } catch {
-    return null
-  }
+export function isTrainerCredential(value: unknown): value is string {
+  return typeof value === 'string' && /^t1\.[A-Za-z0-9_-]{43}$/.test(value)
+}
+
+/** A keyed digest binds every stored session to the current password and session secret. */
+export function trainerSessionDigest(credential: string, key: Buffer) {
+  return createHmac('sha256', key).update('gymrat-trainer-credential-v1\0').update(credential).digest('hex')
 }

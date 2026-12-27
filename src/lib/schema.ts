@@ -87,7 +87,13 @@ export const clientSessions = pgTable('client_sessions', {
   expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
 })
 
-export const schema = { clients, workouts, blocks, exercises, libraryExercises, trainerLoginLimits, clientSessions }
+export const trainerSessions = pgTable('trainer_sessions', {
+  digest: text('digest').primaryKey(),
+  email: text('email').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
+})
+
+export const schema = { clients, workouts, blocks, exercises, libraryExercises, trainerLoginLimits, clientSessions, trainerSessions }
 
 export const schemaSql = `
 CREATE TABLE IF NOT EXISTS clients (
@@ -191,6 +197,14 @@ CREATE TABLE IF NOT EXISTS client_sessions (
 
 CREATE INDEX IF NOT EXISTS client_sessions_client_idx ON client_sessions(client_id);
 CREATE INDEX IF NOT EXISTS client_sessions_expires_idx ON client_sessions(expires_at);
+
+CREATE TABLE IF NOT EXISTS trainer_sessions (
+  digest text PRIMARY KEY,
+  email text NOT NULL,
+  expires_at timestamptz NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS trainer_sessions_expires_idx ON trainer_sessions(expires_at);
 
 CREATE TABLE IF NOT EXISTS schema_version (
   id integer PRIMARY KEY,

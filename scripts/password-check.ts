@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { credentialDigest, inviteDigest, inviteMatchesDigest, isClientCredential, isInviteToken, issueClientCredential } from '../src/lib/client-security.ts'
-import { createHmac } from 'node:crypto'
 import { appBaseUrl, trainerAllowlist } from '../src/lib/config.ts'
 import sharp from 'sharp'
 import { decodeDataImage, fileResponse, readFormImage } from '../src/lib/image-payload.ts'
-import { passwordMatches, trainerSigningKey, issueTrainerToken, verifyTrainerToken, TRAINER_MAX_AGE } from '../src/lib/trainer-security.ts'
+import { passwordMatches, trainerSessionKey, issueTrainerCredential, isTrainerCredential, trainerSessionDigest } from '../src/lib/trainer-security.ts'
 
 const invite = randomBytes(32).toString('base64url')
 const clientCredential = issueClientCredential()
@@ -21,32 +20,24 @@ assert.equal(inviteMatchesDigest(invite + 'x', inviteDigest(invite)), false)
 assert.equal(inviteMatchesDigest(invite, 'x'), false)
 const password = randomBytes(24).toString('hex')
 const secret = randomBytes(32).toString('hex')
-const email = 'trainer@example.invalid'
-const allowed = (value: string) => value === email
-const now = 1000000
 assert.equal(passwordMatches(password, undefined), false, 'missing password must fail closed')
 assert.equal(passwordMatches('', ''), false)
 assert.equal(passwordMatches('short', 'short'), false)
 assert.equal(passwordMatches(password + ' ', password), false)
 assert.equal(passwordMatches(password, password), true)
-assert.equal(trainerSigningKey('too short', password), null)
-assert.equal(trainerSigningKey(secret, undefined), null)
-const key = trainerSigningKey(secret, password)!
+assert.equal(trainerSessionKey('too short', password), null)
+assert.equal(trainerSessionKey(secret, undefined), null)
+const key = trainerSessionKey(secret, password)!
 assert.ok(key)
-const token = issueTrainerToken(email, key, now)
-assert.deepEqual(verifyTrainerToken(token, key, allowed, now), { email, exp: now + TRAINER_MAX_AGE })
-assert.equal(verifyTrainerToken(token, key, allowed, now + TRAINER_MAX_AGE), null, 'expired')
-assert.equal(verifyTrainerToken(token, key, () => false, now), null, 'removed address')
-assert.equal(verifyTrainerToken(token + '.extra', key, allowed, now), null)
-assert.equal(verifyTrainerToken('invalid.token', key, allowed, now), null)
-const tampered = token.slice(0, -1) + (token.endsWith('A') ? 'B' : 'A')
-assert.equal(verifyTrainerToken(tampered, key, allowed, now), null)
-assert.equal(verifyTrainerToken(token, trainerSigningKey(secret, password + 'new'), allowed, now), null, 'password rotation')
-assert.equal(verifyTrainerToken(token, trainerSigningKey(secret + 'new', password), allowed, now), null, 'secret rotation')
-assert.equal(verifyTrainerToken(token, null, allowed, now), null, 'missing key')
-const legacyBody = Buffer.from(JSON.stringify({ email, exp: now + TRAINER_MAX_AGE })).toString('base64url')
-const legacySig = createHmac('sha256', secret).update(legacyBody).digest('base64url')
-assert.equal(verifyTrainerToken(`${legacyBody}.${legacySig}`, key, allowed, now), null, 'legacy cookie invalidated')
+const token = issueTrainerCredential()
+assert.ok(isTrainerCredential(token))
+assert.ok(!isTrainerCredential(clientCredential), 'client and trainer credentials are distinct')
+assert.ok(!isTrainerCredential(token + '.extra'))
+assert.ok(!isTrainerCredential('invalid.token'))
+assert.notEqual(token, issueTrainerCredential())
+assert.match(trainerSessionDigest(token, key), /^[a-f0-9]{64}$/)
+assert.notEqual(trainerSessionDigest(token, key), trainerSessionDigest(token, trainerSessionKey(secret, password + 'new')!), 'password rotation')
+assert.notEqual(trainerSessionDigest(token, key), trainerSessionDigest(token, trainerSessionKey(secret + 'new', password)!), 'secret rotation')
 process.env.NODE_ENV = 'production'
 delete process.env.APP_URL
 assert.equal(appBaseUrl(), null, 'missing production canonical URL')

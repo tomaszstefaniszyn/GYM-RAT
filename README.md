@@ -190,13 +190,13 @@ Dwa manifesty (`/manifest-trener.webmanifest` i `/api/manifest-klient`) mają in
 
 ## Logowanie trenera
 
-Allowlista e-maili i hasło są konfigurowane wyłącznie przez zmienne środowiskowe. Ciasteczko sesji ma ważność 7 dni; jest podpisane kluczem wyprowadzonym z `SESSION_SECRET` i `TRAINER_PASSWORD`. Zmiana któregokolwiek z nich unieważnia poprzednie sesje, w tym sesje starszej wersji aplikacji. Brak lub zbyt krótki sekret/hasło blokuje logowanie.
+Allowlista e-maili i hasło są konfigurowane wyłącznie przez zmienne środowiskowe. Ciasteczko sesji ma bezwzględną ważność 7 dni i jest losowym kluczem niezależnym od danych logowania. W tabeli `trainer_sessions` objętej RLS zapisywany jest wyłącznie HMAC klucza sesji, adres allowlisty i data wygaśnięcia. HMAC zależy od `SESSION_SECRET` i `TRAINER_PASSWORD`; zmiana któregokolwiek unieważnia wszystkie poprzednie sesje. Wylogowanie usuwa sesję w bazie, a ponowne logowanie w tym samym oknie zastępuje wcześniejszą sesję. Przy wdrożeniu tej wersji stare podpisane ciasteczka są celowo odrzucane i trener musi zalogować się ponownie. Brak lub zbyt krótki sekret/hasło blokuje logowanie.
 
 Allowlista: `TRAINER_EMAILS=a@b.pl,c@d.pl`. Usunięcie adresu ze zmiennej unieważnia jego stare ciasteczko.
 
 Logowanie jest ograniczone do 12 prób na adres IP i 100 prób łącznie w ciągu 15 minut od pierwszej próby w danym oknie. Liczą się również udane logowania. Po przekroczeniu limitu API zwraca 429 z `Retry-After`; blokada nie przedłuża się od kolejnych prób. Liczniki są współdzielone przez instancje aplikacji w tabeli `trainer_login_limits`, objętej RLS; nie zapisują surowych adresów IP ani e-maili. Na Vercelu używany jest nagłówek IP ustawiony przez platformę; poza Vercel lub gdy brakuje prawidłowego adresu stosowany jest wspólny licznik. Przy awarii bazy logowanie zwraca 503. Ogólny limit może tymczasowo ograniczyć także poprawne logowanie podczas rozproszonego ataku, dlatego zalecane jest dodatkowe filtrowanie ruchu na brzegu.
 
-Przed wdrożeniem tej wersji ustaw komplet nowych zmiennych produkcyjnych w Vercel, odrębne testowe wartości dla Preview i uruchom `npm run test:security`, `npm run test:login-limit` oraz lokalne E2E. Po wdrożeniu trener zaloguje się ponownie. Nie zmieniaj ani nie kopiuj sekretów do repozytorium. Przetestuj aktualizację na oddzielnej bazie, bez danych klientów. Istniejące linki klienta nadal działają; testy obejmują migrację mechanizmu sesji.
+Przed wdrożeniem tej wersji ustaw komplet nowych zmiennych produkcyjnych w Vercel, odrębne testowe wartości dla Preview i uruchom `npm run test:security`, `npm run test:login-limit`, `npm run test:trainer-session` oraz lokalne E2E. Po wdrożeniu trener zaloguje się ponownie. Nie zmieniaj ani nie kopiuj sekretów do repozytorium. Przetestuj aktualizację na oddzielnej bazie, bez danych klientów. Istniejące linki klienta nadal działają; testy obejmują migrację mechanizmu sesji.
 
 ## Sesje klienta i zaproszenia
 
@@ -228,6 +228,7 @@ Powstaną `public/icons/icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, 
 | `npm run db:seed` | dane z makiety (kasuje klientów) |
 | `npm run test:security` | testy konfiguracji, haseł, sesji i walidacji obrazów |
 | `npm run test:login-limit` | izolowane testy limitów logowania, współbieżności i wygasania |
+| `npm run test:trainer-session` | izolowane testy sesji trenera, wylogowania, rotacji klucza i wygasania |
 | `npm run e2e` | lokalny test API: logowanie, profil, bloki, 403 klienta, checkbox, awatar |
 | `npm run icons` | ikony PWA z `public/logo.png` |
 | `npm run lint` | ESLint |

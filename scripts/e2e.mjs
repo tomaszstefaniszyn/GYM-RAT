@@ -129,6 +129,13 @@ const good = await req('/api/trainer/login', {
   body: JSON.stringify({ email: secondTrainerEmail, password: password }),
 })
 assert(good.status === 200, 'drugi adres z allowlisty i hasło')
+const originalTrainerCookie = jar.get('gr_trainer')
+assert(/^t1\.[A-Za-z0-9_-]{43}$/.test(originalTrainerCookie || ''), 'sesja trenera jest niezależnym losowym kluczem')
+assert(/HttpOnly/i.test(good.headers.get('set-cookie') || ''), 'sesja trenera HttpOnly')
+const fakeTrainerResponse = await fetch(`${base}/api/trainer/clients`, { headers: { cookie: `gr_trainer=t1.${'A'.repeat(43)}` } })
+assert(fakeTrainerResponse.status === 401, 'fałszywy klucz trenera nie działa')
+const crossSiteLogout = await req('/api/trainer/logout', { method: 'POST', headers: { 'Sec-Fetch-Site': 'cross-site' }, body: '{}' })
+assert(crossSiteLogout.status === 403, 'obce źródło nie może wylogować trenera')
 
 const created = await req('/api/trainer/clients', {
   method: 'POST',
@@ -605,13 +612,16 @@ const listedBeata = (await req('/api/trainer/clients')).data.clients.find((item)
 assert(listedBeata?.passSummary.used === 7 && listedBeata.passSummary.status === 'active', 'lista trenera ma ten sam karnet')
 assert(trainerUsedClass(listedBeata.passSummary), 'kolor 7/8 na liście')
 
-await req('/api/trainer/logout', { method: 'POST', body: '{}' })
+const firstLogout = await req('/api/trainer/logout', { method: 'POST', body: '{}' })
+assert(firstLogout.status === 200, 'pierwsze wylogowanie')
+const replayTrainer = await fetch(`${base}/api/trainer/clients`, { headers: { cookie: `gr_trainer=${originalTrainerCookie}` } })
+assert(replayTrainer.status === 401, 'skopiowany klucz trenera jest unieważniony po wylogowaniu')
 jar.delete('gr_trainer')
 const relog = await req('/api/trainer/login', {
   method: 'POST',
   body: JSON.stringify({ email: secondTrainerEmail, password: password }),
 })
-assert(relog.status === 200, 'ponowne logowanie')
+assert(relog.status === 200 && jar.get('gr_trainer') !== originalTrainerCookie, 'ponowne logowanie tworzy nową sesję')
 const afterLogin = await req(`/api/trainer/workouts/${plan.data.id}`)
 assert(afterLogin.data.blocks[0].exercises[0].reps === '30–45 s', 'reps po ponownym zalogowaniu')
 assert(afterLogin.data.blocks[0].exercises[2].reps === 'AMRAP', 'AMRAP po ponownym zalogowaniu')

@@ -22,6 +22,7 @@ export function ClientsScreen({ initial }: { initial: ClientListItem[] }) {
   const [confirm, setConfirm] = useState<ClientListItem | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [loggingOut, setLoggingOut] = useState(false)
 
   function showToast(text: string) {
     setToast(text)
@@ -103,9 +104,16 @@ export function ClientsScreen({ initial }: { initial: ClientListItem[] }) {
       <button
         type="button"
         className="logout"
+        disabled={loggingOut}
         onClick={async () => {
-          await api('/api/trainer/logout', { method: 'POST', body: '{}' })
-          window.location.href = '/trener'
+          setLoggingOut(true)
+          try {
+            await api('/api/trainer/logout', { method: 'POST', body: '{}' })
+            window.location.replace('/trener')
+          } catch (err) {
+            showToast(err instanceof Error ? err.message : 'Nie udało się wylogować.')
+            setLoggingOut(false)
+          }
         }}
       >
         <LogoutIcon />
