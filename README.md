@@ -11,7 +11,7 @@ To jeden projekt Next.js i jeden deploy. Osobne manifesty PWA dają dwie ikony n
 
 ## Szybki start lokalnie (bez kont)
 
-Potrzebny jest Node.js 20+.
+Potrzebny jest Node.js 20.9+, zalecana wersja LTS.
 
 ```bash
 npm install
@@ -193,7 +193,13 @@ Allowlista e-maili i hasło są konfigurowane wyłącznie przez zmienne środowi
 
 Allowlista: `TRAINER_EMAILS=a@b.pl,c@d.pl`. Usunięcie adresu ze zmiennej unieważnia jego stare ciasteczko.
 
-Przed wdrożeniem tej wersji ustaw komplet nowych zmiennych produkcyjnych w Vercel, odrębne testowe wartości dla Preview, sprawdź regułę rate limit dla logowania i uruchom `npm run test:security` oraz lokalne E2E. Po wdrożeniu trener zaloguje się ponownie. Nie zmieniaj ani nie kopiuj sekretów do repozytorium. Przetestuj aktualizację na oddzielnej bazie, bez danych klientów. Linki klienta nadal działają jak wcześniej; zmiana tego mechanizmu wymaga planu migracji.
+Logowanie jest ograniczone do 12 prób na adres IP i 100 prób łącznie w ciągu 15 minut od pierwszej próby w danym oknie. Liczą się również udane logowania. Po przekroczeniu limitu API zwraca 429 z `Retry-After`; blokada nie przedłuża się od kolejnych prób. Liczniki są współdzielone przez instancje aplikacji w tabeli `trainer_login_limits`, objętej RLS; nie zapisują surowych adresów IP ani e-maili. Na Vercelu używany jest nagłówek IP ustawiony przez platformę; poza Vercel lub gdy brakuje prawidłowego adresu stosowany jest wspólny licznik. Przy awarii bazy logowanie zwraca 503. Ogólny limit może tymczasowo ograniczyć także poprawne logowanie podczas rozproszonego ataku, dlatego zalecane jest dodatkowe filtrowanie ruchu na brzegu.
+
+Przed wdrożeniem tej wersji ustaw komplet nowych zmiennych produkcyjnych w Vercel, odrębne testowe wartości dla Preview i uruchom `npm run test:security`, `npm run test:login-limit` oraz lokalne E2E. Po wdrożeniu trener zaloguje się ponownie. Nie zmieniaj ani nie kopiuj sekretów do repozytorium. Przetestuj aktualizację na oddzielnej bazie, bez danych klientów. Linki klienta nadal działają jak wcześniej; zmiana tego mechanizmu wymaga planu migracji.
+
+## Bezpieczeństwo obrazów
+
+Nowe obrazy są weryfikowane i ponownie kodowane na serwerze bez oryginalnych metadanych. Dozwolone formaty to JPEG, PNG, GIF i WebP; interfejs aplikacji nadal kadruje i konwertuje zdjęcia na JPEG. Limity: 2,5 MB danych binarnych dla JSON, 5 MiB dla multipart, 16 mln pikseli łącznie, maksymalny bok 6000 px i 100 klatek. Pliki uszkodzone, niezgodne z dozwolonym formatem lub przekraczające limity są odrzucane. Istniejące pliki nie są masowo przetwarzane ani usuwane.
 
 ## Logo
 
@@ -213,7 +219,8 @@ Powstaną `public/icons/icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, 
 | `npm run build` / `npm start` | build produkcyjny |
 | `npm run db:migrate` | zakłada tabele |
 | `npm run db:seed` | dane z makiety (kasuje klientów) |
-| `npm run test:security` | testy konfiguracji, haseł, sesji i prywatności obrazów |
+| `npm run test:security` | testy konfiguracji, haseł, sesji i walidacji obrazów |
+| `npm run test:login-limit` | izolowane testy limitów logowania, współbieżności i wygasania |
 | `npm run e2e` | lokalny test API: logowanie, profil, bloki, 403 klienta, checkbox, awatar |
 | `npm run icons` | ikony PWA z `public/logo.png` |
 | `npm run lint` | ESLint |
@@ -222,7 +229,8 @@ Opcjonalny Postgres w Dockerze zamiast PGlite: `docker compose up -d` i `DATABAS
 
 ## Gdy coś nie działa
 
-- **Logowanie jest chwilowo niedostępne** — ustaw poprawny sekret (min. 32 znaki) i hasło (min. 16 znaków).
+- **Logowanie jest chwilowo niedostępne** — sprawdź połączenie z bazą oraz poprawny sekret (min. 32 znaki) i hasło (min. 16 znaków).
+- **Zbyt wiele prób logowania** — odczekaj czas wskazany przez `Retry-After` (maks. 15 minut).
 - **Błąd połączenia z bazą** — użyj session poolera (port 5432) i `sslmode=require`. Transaction pooler (6543) bywa kapryśny; aplikacja wyłącza prepared statements (`prepare: false`), ale session pooler jest pewniejszy.
 - **Mail nie dochodzi** — przy Gmailu sprawdź weryfikację dwuetapową i hasło aplikacji, nie zwykłe hasło. Przy Resendzie sprawdź `EMAIL_FROM` i zweryfikowaną domenę. Bez `GMAIL_*` i bez `RESEND_API_KEY` link jest w oknie zaproszenia, nie w logu procesu ani w skrzynce.
 - **Klient nie widzi planu** — link musi być z właściwej domeny (`APP_URL`). Stary link działa, dopóki klient jest w bazie.

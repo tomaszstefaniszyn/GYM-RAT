@@ -160,6 +160,15 @@ const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
   'base64',
 )
+const fakeImage = { data: Buffer.from('Not an image').toString('base64'), mime: 'image/png' }
+const rejectedLibraryImage = await req('/api/trainer/library', {
+  method: 'POST', body: JSON.stringify({ name: 'E2E false image', image: fakeImage }),
+})
+assert(rejectedLibraryImage.status === 400, 'biblioteka odrzuca fałszywy obraz')
+const rejectedWorkoutImage = await req(`/api/trainer/workouts/${plan.data.id}`, {
+  method: 'PUT', body: JSON.stringify({ name: 'Trening A', blocks: [{ id: workout.data.blocks[0].id, exercises: [{ cwiczenie: 'Test', image: fakeImage }] }] }),
+})
+assert(rejectedWorkoutImage.status === 400, 'trening odrzuca fałszywy obraz')
 const saved = await req(`/api/trainer/workouts/${plan.data.id}`, {
   method: 'PUT',
   body: JSON.stringify({
@@ -337,6 +346,12 @@ const noDate = await req(`/api/trainer/clients/${clientId}/profile`, {
 })
 assert(noDate.data.pass.kind === 'hidden', 'brak daty ukrywa licznik')
 
+for (const path of [`/api/trainer/clients/${clientId}/avatar`, `/api/client/${token}/avatar`]) {
+  const badForm = new FormData()
+  badForm.append('file', new Blob(['not an image'], { type: 'image/png' }), 'fake.png')
+  const invalid = await req(path, { method: 'POST', body: badForm })
+  assert(invalid.status === 400, 'avatar odrzuca fałszywy obraz')
+}
 const form = new FormData()
 form.append('file', new Blob([png], { type: 'image/png' }), 'a.png')
 const uploaded = await fetch(`${base}/api/trainer/clients/${clientId}/avatar`, {
@@ -577,4 +592,20 @@ jar.delete('gr_trainer')
 const locked = await req('/api/trainer/clients')
 assert(locked.status === 401, 'API trenera wymaga sesji')
 
+// Run this last so the intentional lockout cannot affect the functional checks.
+let limited = null
+for (let index = 0; index < 20; index++) {
+  const attempt = await req('/api/trainer/login', {
+    method: 'POST', headers: { 'x-vercel-forwarded-for': `192.0.2.${index + 1}` },
+    body: JSON.stringify({ email: trainerEmail, password: wrongPassword }),
+  })
+  if (attempt.status === 429) { limited = attempt; break }
+  assert(attempt.status === 401, 'niepoprawne logowanie przed blokadą')
+}
+assert(limited !== null, 'wielokrotne próby logowania kończą się 429')
+assert(Number(limited.headers.get('retry-after')) > 0 && Number(limited.headers.get('retry-after')) <= 900, 'Retry-After')
+const stillLimited = await req('/api/trainer/login', {
+  method: 'POST', body: JSON.stringify({ email: trainerEmail, password }),
+})
+assert(stillLimited.status === 429, 'blokada obowiązuje także przy poprawnym haśle')
 console.log('E2E OK')

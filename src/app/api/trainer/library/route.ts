@@ -19,7 +19,7 @@ export async function POST(req: Request) {
   if (blocked) return blocked
   const body = await readBody<{ name?: unknown; image?: unknown }>(req)
   if (!body || typeof body.name !== 'string') return json({ error: 'Podaj nazwę ćwiczenia.' }, 400)
-  const image = decodeDataImage(body.image)
+  const image = await decodeDataImage(body.image)
   if (image === false) return json({ error: 'Nieprawidłowe zdjęcie.' }, 400)
   try {
     const created = await createLibraryExercise(body.name, image ?? null)

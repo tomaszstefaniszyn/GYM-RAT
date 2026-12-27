@@ -74,7 +74,13 @@ export const libraryExercises = pgTable('library_exercises', {
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
 })
 
-export const schema = { clients, workouts, blocks, exercises, libraryExercises }
+export const trainerLoginLimits = pgTable('trainer_login_limits', {
+  key: text('key').primaryKey(),
+  attempts: integer('attempts').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
+})
+
+export const schema = { clients, workouts, blocks, exercises, libraryExercises, trainerLoginLimits }
 
 export const schemaSql = `
 CREATE TABLE IF NOT EXISTS clients (
@@ -160,6 +166,14 @@ CREATE TABLE IF NOT EXISTS library_exercises (
 CREATE UNIQUE INDEX IF NOT EXISTS library_exercises_active_name_idx
   ON library_exercises (normalized_name)
   WHERE deleted_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS trainer_login_limits (
+  key text PRIMARY KEY,
+  attempts integer NOT NULL CHECK (attempts > 0),
+  expires_at timestamptz NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS trainer_login_limits_expires_idx ON trainer_login_limits(expires_at);
 
 CREATE TABLE IF NOT EXISTS schema_version (
   id integer PRIMARY KEY,

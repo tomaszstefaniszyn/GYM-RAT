@@ -3,7 +3,7 @@ import { lockPublicAccess } from './lock-public'
 import { schemaSql } from './schema'
 
 /** Bump when schemaSql or the library seed changes. A matching row skips migration. */
-export const SCHEMA_VERSION = 5
+export const SCHEMA_VERSION = 6
 
 export const MIGRATION_LOCK = 847221904
 

@@ -81,7 +81,7 @@ export async function PUT(req: Request, ctx: Ctx) {
       if (exercise.done !== undefined && typeof exercise.done !== 'boolean') {
         return json({ error: 'Nieprawidłowe ćwiczenie.' }, 400)
       }
-      const image = decodeDataImage(exercise.image)
+      const image = await decodeDataImage(exercise.image)
       if (image === false) return json({ error: 'Nieprawidłowe zdjęcie.' }, 400)
       exercises.push({
         id: exerciseId,

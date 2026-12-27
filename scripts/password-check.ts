@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { createHmac } from 'node:crypto'
 import { appBaseUrl, trainerAllowlist } from '../src/lib/config.ts'
-import { fileResponse } from '../src/lib/image-payload.ts'
+import sharp from 'sharp'
+import { decodeDataImage, fileResponse, readFormImage } from '../src/lib/image-payload.ts'
 import { passwordMatches, trainerSigningKey, issueTrainerToken, verifyTrainerToken, TRAINER_MAX_AGE } from '../src/lib/trainer-security.ts'
 
 const password = randomBytes(24).toString('hex')
@@ -52,4 +53,31 @@ for (const req of [undefined, new Request('https://example.invalid/image?v=1')])
   assert.equal(res.headers.get('cache-control'), 'private, no-store', 'private image is never publicly cacheable')
   assert.equal(res.headers.get('etag'), null)
 }
-console.log('SECURITY OK')
+async function checkImages() {
+  const fake = Buffer.from('<html>not an image</html>')
+  const png = await sharp({ create: { width: 4, height: 4, channels: 3, background: '#ff0000' } }).png().toBuffer()
+  const payload = (bytes: Buffer, mime = 'image/png') => ({ data: bytes.toString('base64'), mime })
+  assert.equal(await decodeDataImage(payload(fake)), false, 'declared MIME is not trusted')
+  assert.equal(await decodeDataImage(payload(png.subarray(0, 8))), false, 'truncated image is rejected')
+  assert.equal(await decodeDataImage({ data: png.toString('base64') + '!', mime: 'image/png' }), false, 'invalid base64')
+  assert.equal(await decodeDataImage(null), null)
+  assert.equal(await decodeDataImage(undefined), undefined)
+  const tooWide = await sharp({ create: { width: 6001, height: 1, channels: 3, background: '#ffffff' } }).png().toBuffer()
+  assert.equal(await decodeDataImage(payload(tooWide)), false, 'oversize dimensions')
+  for (const format of ['jpeg', 'png', 'webp', 'gif'] as const) {
+    const bytes = await sharp(png).toFormat(format).toBuffer()
+    const normalized = await decodeDataImage(payload(bytes, 'image/fake'))
+    assert.ok(normalized, `valid ${format}`)
+    assert.equal(normalized.mime, `image/${format}`, 'MIME comes from bytes')
+    assert.equal((await sharp(normalized.bytes).metadata()).width, 4)
+  }
+  const withPayload = Buffer.concat([png, Buffer.from('TAIL_MARKER_TEST')])
+  const stripped = await decodeDataImage(payload(withPayload))
+  assert.ok(stripped === false || (stripped && !stripped.bytes.includes(Buffer.from('TAIL_MARKER_TEST'))), 'trailing data is not retained')
+  const form = new FormData()
+  form.set('file', new Blob([fake], { type: 'image/png' }), 'fake.png')
+  const rejected = await readFormImage(new Request('https://example.invalid/', { method: 'POST', body: form }))
+  assert.ok(rejected instanceof Response && rejected.status === 400, 'multipart MIME spoofing rejected')
+  assert.equal(fileResponse({ bytes: fake, mime: 'text/html' }).status, 404, 'never serve active MIME')
+}
+checkImages().then(() => console.log('SECURITY OK')).catch((error) => { console.error(error); process.exitCode = 1 })
